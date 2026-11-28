@@ -4,6 +4,11 @@ English · [繁體中文](CHANGELOG_zh-tw.md) · [日本語](CHANGELOG_ja.md)
 
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor version may change configuration or behaviour; the notes say how to upgrade.
 
+## 0.1.3
+
+- One command installs or upgrades the bridge. Each release gets an install bundle, `jt-oz-bridge-<version>.tar.gz`, and `sudo ./install.py` in it does a first install (service user, directories, Python, the hash-locked venv and its SBOM check, a configuration with every integration off, the key, the database and the unit, up to `/readyz`). On an installed bridge the same command upgrades it: it waits for messages still being sent to Zulip, backs up, migrates, switches and watches the service, and switches back by itself if anything fails before the schema changes. `--plan` shows what it would do, `stage` installs a release beside the running one, `rollback` undoes the last upgrade, and `download` makes the bundle work offline. It never touches OpenCode or an existing unit file.
+- Connecting Zulip is one command too: `sudo /opt/jt-oz-bridge/install.py zulip --url … --bot-email … --channel …` asks for the bot's API key without showing it, checks with GET requests only that the bot has no administrator rights and that the channel is private and has the bot in it, and writes the channel ID and the user IDs of the people in it into the configuration once the installed release has validated it. Nobody has to look up IDs any more.
+
 ## 0.1.2
 
 - `!export` works again for real conversations. Its safety check refused any finished step with token counts, the time OpenCode started streaming, a tool's start time or a code-mode step's tool names, so every export of a session with a finished reply was refused.

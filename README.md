@@ -7,7 +7,7 @@
 <p align="center"><strong>Talk to your AI coding agent from chat.<br>OpenCode × Zulip, self-hosted on your own infrastructure.</strong></p>
 
 <p align="center">
-  <img src="docs/assets/status-preview.svg" alt="Development preview: 0.1.2" height="24">
+  <img src="docs/assets/status-preview.svg" alt="Development preview: 0.1.3" height="24">
   <img src="docs/assets/runtime-python.svg" alt="Python 3.13" height="24">
   <a href="LICENSE"><img src="docs/assets/license-gpl3.svg" alt="GPL-3.0" height="24"></a>
   <img src="docs/assets/deployment-self-hosted.svg" alt="Self-hosted" height="24">
@@ -21,7 +21,7 @@ Zulip, the bridge, OpenCode and your model servers can all run on your own equip
 
 [Why](#why-jt-oz-bridge) · [Architecture](#how-it-fits-together) · [Commands](#chat-commands) · [Install](#install-upgrade-and-uninstall) · [Security](#security-model) · [Development](#development-quick-start) · [Testing](#testing-and-release-gates) · [Documentation](#documentation) · [License](#license)
 
-> **Status: development preview `0.1.2`.**  
+> **Status: development preview `0.1.3`.**  
 > This is not a finished production release. Core routing, persistence and security boundaries have a large automated test suite, and parts of the flow have been observed against a real OpenCode server and Zulip organization. Complete end-to-end acceptance by real people and official iOS/Android acceptance are **not** complete. Expect changes, and try it on a disposable project first.
 
 ---
@@ -117,6 +117,8 @@ On desktop, questions come with buttons; the phone app shows no buttons, so type
 ## Install, upgrade and uninstall
 
 The bridge runs on Linux with systemd, next to an existing OpenCode server, as a dedicated non-root user. Each release is installed side by side in its own directory named after the wheel's SHA-256, with hash-locked dependencies and a CycloneDX SBOM, so switching back is a matter of pointing the service at the previous directory.
+
+One command installs it, or upgrades it with an automatic rollback: `sudo ./install.py` in the release's install bundle, online or offline. `install.py zulip` then connects Zulip and finds the channel and user IDs by itself. See [Install: quick install](docs/INSTALL.md#quick-install).
 
 | Guide | Contents |
 |---|---|

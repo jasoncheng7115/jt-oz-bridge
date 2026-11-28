@@ -2,7 +2,7 @@
 
 [繁體中文](OPERATIONS_SOP_zh-tw.md) · [Install](INSTALL.md) · [Upgrade](UPGRADE.md) · [Testing](TESTING.md)
 
-How to run jt-oz-bridge on a Linux host next to an existing OpenCode. Paths are the defaults: `/etc/jt-oz-bridge` for config, `/var/lib/jt-oz-bridge/service` for state, `/opt/jt-oz-bridge/releases/<wheel-sha256>` for releases. This is a development build (0.1.2) with no formal release yet; following these steps does not by itself make a deployment production-ready.
+How to run jt-oz-bridge on a Linux host next to an existing OpenCode. Paths are the defaults: `/etc/jt-oz-bridge` for config, `/var/lib/jt-oz-bridge/service` for state, `/opt/jt-oz-bridge/releases/<wheel-sha256>` for releases. This is a development build (0.1.3) with no formal release yet; following these steps does not by itself make a deployment production-ready.
 
 ## Rules that always apply
 
@@ -16,7 +16,7 @@ How to run jt-oz-bridge on a Linux host next to an existing OpenCode. Paths are 
 
 ## Install
 
-Follow [Install](INSTALL.md) for the configuration, secret files, key and first migration. In short:
+`sudo ./install.py` in the release's install bundle does all of this ([Install: quick install](INSTALL.md#quick-install)). By hand, follow [Install](INSTALL.md) for the configuration, secret files, key and first migration. In short:
 
 1. Create the service user and an owner-only state directory.
 2. Build a release directory (see step 2 of the next section).
@@ -27,7 +27,7 @@ Follow [Install](INSTALL.md) for the configuration, secret files, key and first 
 
 ## Deploy a new release
 
-Features go out as one batch: full gate, inactive install, then a short switch with an automatic rollback.
+Features go out as one batch: full gate, inactive install, then a short switch with an automatic rollback. With an install bundle of the tested wheel, `sudo ./install.py stage` is step 2 and `sudo ./install.py` is step 3 ([Upgrade: quick upgrade](UPGRADE.md#quick-upgrade)); the steps below are what it does.
 
 ### 1. Run the full test suite
 

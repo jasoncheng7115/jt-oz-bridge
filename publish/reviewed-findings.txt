@@ -36,3 +36,5 @@ tests/integration/test_file_returns.py	password	31560f3fff6b98bc	made-up passwor
 tests/integration/test_file_returns.py	password	9fb6b24cae5742c1	made-up password a redaction or refusal test must catch
 tests/integration/test_git_patch_commands.py	password	154706bd2ad30fd0	made-up password a redaction or refusal test must catch
 tests/integration/test_runtime_configuration.py	password	046bb919d1afc41c	made-up password a redaction or refusal test must catch
+tests/unit/test_install_tool.py	home-directory	ae838867bca03765	made-up home path the installer must refuse as a Python
+tests/unit/test_install_tool.py	home-directory	c2fc45b1e955e91f	made-up root-home path the installer must refuse as a Python

@@ -4,6 +4,11 @@
 
 版本號遵循 [語意化版本](https://semver.org/lang/zh-TW/)。1.0.0 之前，次版本可能變更設定或行為；說明會寫出如何升級。
 
+## 0.1.3
+
+- 一個指令就能安裝或升級橋接。每個版本都附安裝包 `jt-oz-bridge-<version>.tar.gz`，在裡面執行 `sudo ./install.py` 就完成全新安裝：服務帳號、目錄、Python、鎖定雜湊的 venv 與 SBOM 核對、所有整合先關閉的設定、金鑰、資料庫與 unit，一直到 `/readyz` 就緒。已安裝的橋接執行同一個指令就是升級：等還在送往 Zulip 的訊息送完、備份、遷移、切換並觀察服務；schema 改變之前任何一步失敗，都會自動切回原本的版本。`--plan` 列出會做的事，`stage` 把版本先裝在執行中版本旁邊，`rollback` 撤銷上一次升級，`download` 讓安裝包可以離線使用。它永遠不碰 OpenCode 或既有的 unit 檔。
+- 連接 Zulip 也只要一個指令：`sudo /opt/jt-oz-bridge/install.py zulip --url … --bot-email … --channel …` 會詢問 bot 的 API 金鑰（不顯示），只用 GET 請求確認 bot 沒有管理員權限、頻道是私人頻道且 bot 在裡面，等已安裝的版本驗證通過後，把頻道 ID 和頻道成員的使用者 ID 寫進設定檔。不必再自己查 ID。
+
 ## 0.1.2
 
 - `!export` 對實際對話又能用了。安全檢查原本會拒絕帶有 token 數、開始串流時間、工具開始時間或 code-mode 工具名稱的已完成步驟，所以只要 session 裡有完成的回覆，匯出就一律被拒絕。

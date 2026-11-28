@@ -1,7 +1,7 @@
 name: Release
 
-# A pushed tag vX.Y.Z publishes that version: the wheel, its CycloneDX SBOM and checksums,
-# with the CHANGELOG section as notes. Nothing else is uploaded.
+# A pushed tag vX.Y.Z publishes that version: the wheel, its CycloneDX SBOM, the install
+# bundle and checksums, with the CHANGELOG section as notes. Nothing else is uploaded.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -72,12 +72,22 @@ jobs:
                   break
           EOF
 
-      - name: Build the wheel and its SBOM
+      - name: Build the wheel, its SBOM and the install bundle
+        # The bundle is what `sudo ./install.py` installs from: the same wheel and SBOM, the
+        # hash-locked requirements, the configuration example and the units.
         run: |
+          version="${GITHUB_REF_NAME#v}"
           uv build --wheel --out-dir "$RUNNER_TEMP/dist"
           wheel=$(ls "$RUNNER_TEMP"/dist/*.whl)
           uv run --no-sync python -m scripts.make_sbom --uv uv --wheel "$wheel" \
-            --output "$RUNNER_TEMP/dist/jt-oz-bridge-${GITHUB_REF_NAME#v}.sbom.cdx.json"
+            --output "$RUNNER_TEMP/dist/jt-oz-bridge-$version.sbom.cdx.json"
+          uv export --frozen --no-dev --no-emit-project --no-header --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          mkdir "$RUNNER_TEMP/bundle"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 -I ops/server/install.py bundle \
+            --wheel "$wheel" --sbom "$RUNNER_TEMP/dist/jt-oz-bridge-$version.sbom.cdx.json" \
+            --requirements "$RUNNER_TEMP/requirements.txt" --source . --out "$RUNNER_TEMP/bundle"
+          mv "$RUNNER_TEMP/bundle/jt-oz-bridge-$version.tar.gz" "$RUNNER_TEMP/dist/"
           cd "$RUNNER_TEMP/dist" && sha256sum * > SHA256SUMS
 
       - name: Publish the GitHub release

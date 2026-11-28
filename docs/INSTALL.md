@@ -2,9 +2,40 @@
 
 English · [繁體中文](INSTALL_zh-tw.md) · [日本語](INSTALL_ja.md) · [Upgrade](UPGRADE.md) · [Uninstall](UNINSTALL.md) · [Overview](../README.md)
 
-This guide installs the bridge as a systemd service on a Linux host that already runs OpenCode, from the internet or from an offline (air-gapped) bundle. jt-oz-bridge `0.1.2` is a **development preview**: complete real-human and mobile acceptance are not finished. Start with a disposable OpenCode project.
+This guide installs the bridge as a systemd service on a Linux host that already runs OpenCode, from the internet or from an offline (air-gapped) bundle. jt-oz-bridge `0.1.3` is a **development preview**: complete real-human and mobile acceptance are not finished. Start with a disposable OpenCode project.
 
 The bridge never installs, starts, restarts or upgrades OpenCode, never reads OpenCode's database and never creates or copies a session to get past a problem. Keep it that way while you install.
+
+## Quick install
+
+Each release carries an install bundle, `jt-oz-bridge-<version>.tar.gz`, with the wheel, its SBOM, the hash-locked `requirements.txt`, the configuration example, the systemd units and `install.py`. On the host:
+
+```sh
+VERSION=0.1.3
+BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
+curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf jt-oz-bridge-$VERSION.tar.gz && cd jt-oz-bridge-$VERSION
+sudo ./install.py --plan    # what it would do; changes nothing
+sudo ./install.py
+```
+
+`install.py` checks every file against the bundle's own `SHA256SUMS`, then does sections 3 to 10 below:
+
+- It creates the `jtoz` user and the directories.
+- It finds a CPython 3.13 outside `/root` and `/home`. If there is none, it installs one with `uv` when `uv` is on the `PATH`.
+- It builds the release venv with hash-locked dependencies and checks the SBOM.
+- It writes `/etc/jt-oz-bridge/config.toml` from the example, with every integration off.
+- It creates the encryption key and the database.
+- It installs the unit with its release drop-in, starts it and waits until `/readyz` says ready.
+
+It keeps an existing configuration, key and unit file. Like the bridge, it never touches OpenCode. Back up `/etc/jt-oz-bridge/secrets/master.key` when it tells you to, then continue with [Connect Zulip and OpenCode](#11-connect-zulip-and-opencode).
+
+**Offline.** On a connected machine of the same architecture, unpack the bundle and run `./install.py download --with-python --with-uv`. This adds the dependency wheels, CPython 3.13 and `uv`, and rewrites `SHA256SUMS`. Carry the directory to the host and run `sudo ./install.py` there; it installs without network.
+
+**Upgrade.** Running the new release's bundle the same way upgrades an installed bridge. See [Upgrade](UPGRADE.md#quick-upgrade).
+
+The sections below are the same steps by hand, for a review or for a host where the script does not fit.
 
 ## 1. Requirements
 
@@ -162,7 +193,7 @@ On the target, in the copied release directory:
 ```sh
 cd /path/to/jt-oz-bridge-<version>
 sha256sum -c SHA256SUMS
-VERSION=0.1.2
+VERSION=0.1.3
 WHEEL=jt_oz_bridge-$VERSION-py3-none-any.whl
 SHA=$(sha256sum "$WHEEL" | cut -d' ' -f1)
 R=/opt/jt-oz-bridge/releases/$SHA
@@ -302,16 +333,23 @@ Do this one project at a time, starting with a disposable one. The detailed proc
 ### Zulip
 
 1. In Zulip, create a **generic bot** (Personal settings → Bots → Add a new bot). Do not give it administrator rights.
-2. Store its API key without putting it on the command line:
+2. Create a **private** channel with protected history. Add the bot and only the people who may use the projects it serves; everyone in a channel can read its topics.
+3. Connect them in one command:
 
    ```sh
-   runuser -u jtoz -- sh -c 'umask 077; cat > /etc/jt-oz-bridge/secrets/zulip-api-key'
-   # paste the key, press Enter, then Ctrl-D
+   sudo /opt/jt-oz-bridge/install.py zulip --url https://chat.example.com \
+     --bot-email oz-bridge-bot@chat.example.com --channel jt-oz-bridge
    ```
 
-3. Create a **private** channel with protected history. Add the bot and only the people who may use the projects it serves; everyone in a channel can read its topics.
-4. Note the numeric user IDs of those people and the channel ID (shown in each profile and in the channel settings).
-5. In `[[zulip_realms]]`, set `enabled = true`, `url`, `bot_email`, `api_key_ref = "file:/etc/jt-oz-bridge/secrets/zulip-api-key"`, `allowed_user_ids` and `allowed_channel_ids`. Keep `request_budget` below the rate limit your Zulip server applies to the bot.
+   It asks for the bot's API key without showing it and stores it in `/etc/jt-oz-bridge/secrets/zulip-api-key` (`jtoz`, 600). With GET requests only, it checks that the account is a bot without administrator rights and that the channel is private and has the bot in it. It lists the people in the channel and writes their user IDs and the channel ID into `[[zulip_realms]]` once the installed release has validated the result. The previous file is kept as `config.toml.<time>`.
+
+   - `--plan` shows the same and changes nothing.
+   - Repeat `--channel` for more channels, and run the command again after the channel's members change.
+   - On a bridge that is already connected to OpenCode, it writes `config.toml.new` instead, for the switch described in [Operations](OPERATIONS_SOP.md).
+
+   By hand instead: store the key with `runuser -u jtoz -- sh -c 'umask 077; cat > /etc/jt-oz-bridge/secrets/zulip-api-key'`, then set `enabled = true`, `url`, `bot_email`, `api_key_ref = "file:/etc/jt-oz-bridge/secrets/zulip-api-key"`, `allowed_user_ids` and `allowed_channel_ids` in `[[zulip_realms]]`. The IDs are shown in each profile and in the channel settings.
+
+4. Keep `request_budget` below the rate limit your Zulip server applies to the bot.
 
 ### OpenCode
 

@@ -2,7 +2,7 @@
 
 [English](OPERATIONS_SOP.md) · [安裝](INSTALL_zh-tw.md) · [升級](UPGRADE_zh-tw.md) · [測試](TESTING_zh-tw.md)
 
-說明如何在已有 OpenCode 的 Linux 主機上執行 jt-oz-bridge。路徑都是預設值：設定在 `/etc/jt-oz-bridge`，狀態在 `/var/lib/jt-oz-bridge/service`，版本在 `/opt/jt-oz-bridge/releases/<wheel-sha256>`。這是開發版（0.1.2），尚無正式發行；照這些步驟做，本身並不代表部署已可正式上線。
+說明如何在已有 OpenCode 的 Linux 主機上執行 jt-oz-bridge。路徑都是預設值：設定在 `/etc/jt-oz-bridge`，狀態在 `/var/lib/jt-oz-bridge/service`，版本在 `/opt/jt-oz-bridge/releases/<wheel-sha256>`。這是開發版（0.1.3），尚無正式發行；照這些步驟做，本身並不代表部署已可正式上線。
 
 ## 永遠適用的規則
 
@@ -16,7 +16,7 @@
 
 ## 安裝
 
-設定、機密檔、金鑰與首次遷移請照[安裝](INSTALL_zh-tw.md)。簡單說：
+在版本的安裝包裡執行 `sudo ./install.py` 就會做完這些（[安裝：快速安裝](INSTALL_zh-tw.md#快速安裝)）。手動做時，設定、機密檔、金鑰與首次遷移請照[安裝](INSTALL_zh-tw.md)。簡單說：
 
 1. 建立服務帳號和僅擁有者可讀的狀態目錄。
 2. 建立版本目錄（見下一節步驟 2）。
@@ -27,7 +27,7 @@
 
 ## 部署新版本
 
-功能整批上線：完整測試、不啟用安裝，再做一次短切換並自動回滾。
+功能整批上線：完整測試、不啟用安裝，再做一次短切換並自動回滾。用測試過的 wheel 做成的安裝包時，`sudo ./install.py stage` 就是第 2 步，`sudo ./install.py` 就是第 3 步（[升級：快速升級](UPGRADE_zh-tw.md#快速升級)）；以下是它做的事。
 
 ### 1. 跑完整測試
 

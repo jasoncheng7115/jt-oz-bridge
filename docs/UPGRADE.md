@@ -6,6 +6,37 @@ An upgrade installs the new release **beside** the running one, backs up the bri
 
 OpenCode is never part of a bridge upgrade: do not stop, restart or upgrade it here. Work running in OpenCode continues while the bridge is stopped, and the bridge catches up afterwards (messages from the last 10 minutes are sent by themselves; older ones wait for the person to answer `!go` or `!no`).
 
+## Quick upgrade
+
+With the new release's bundle (see [Install](INSTALL.md#quick-install)):
+
+```sh
+tar -xzf jt-oz-bridge-<version>.tar.gz && cd jt-oz-bridge-<version>
+sudo ./install.py --plan    # names the release in use, the new one and the schema
+sudo ./install.py stage     # optional: install it beside the running one now, switch later
+sudo ./install.py
+```
+
+`install.py` does the steps of this guide in order:
+
+1. It installs the new release beside the running one, checks its SBOM and validates the configuration with it.
+2. It waits up to 5 minutes (`--wait-minutes`) for messages that are still being sent to Zulip.
+3. It stops the observer and the bridge, and takes a backup with the running release in `/var/backups/jt-oz-bridge/pre-upgrade-<time>`.
+4. It migrates the database and switches the release drop-ins of both units and the CLI symlink.
+5. It starts the bridge, waits for `/readyz`, then starts the observer.
+6. For two minutes it watches the bridge. Both units stay active without restarts, and `ExecStart` names the new release. The journal shows no `root_watch_lost`, `runtime_component_failed` or traceback, and OpenCode's process is unchanged.
+
+What happens when something fails:
+
+- **Before a schema change:** it switches back to the previous release by itself and exits with 2. The database is unchanged.
+- **After a schema change:** it stops the bridge and exits with 3. Restore the backup with the previous release (case B in step 6 below), or fix forward.
+
+Later, `sudo /opt/jt-oz-bridge/install.py rollback` undoes the last upgrade, as long as that upgrade did not change the schema.
+
+It reports a unit file that differs from the bundle's, but never replaces it, and it never edits the configuration. A release that needs configuration or unit changes says so in its notes; make those changes by hand as in step 1. Every run is recorded in `/opt/jt-oz-bridge/install-history.jsonl`.
+
+The manual steps follow.
+
 The layout and conventions are those of [Install](INSTALL.md): a root shell with `umask 022` and `UV_LINK_MODE=copy`, service user `jtoz`, releases under `/opt/jt-oz-bridge/releases/<wheel-sha256>/`, and a drop-in `50-release.conf` that selects the release.
 
 ## Before you start

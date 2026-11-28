@@ -6,6 +6,37 @@
 
 OpenCode 永遠不屬於橋接升級的一部分：在這裡不要停止、重啟或升級它。橋接停止期間，OpenCode 中的工作會繼續執行，橋接恢復後會補上（最近 10 分鐘內的訊息會自動送出；更早的訊息等使用者回覆 `!go` 或 `!no`）。
 
+## 快速升級
+
+使用新版本的安裝包（見[安裝](INSTALL_zh-tw.md#快速安裝)）：
+
+```sh
+tar -xzf jt-oz-bridge-<version>.tar.gz && cd jt-oz-bridge-<version>
+sudo ./install.py --plan    # 列出使用中的版本、新版本與 schema
+sudo ./install.py stage     # 選用：現在先裝在執行中版本旁邊，之後再切換
+sudo ./install.py
+```
+
+`install.py` 依序做完本指南的步驟：
+
+1. 把新版本裝在執行中版本旁邊，核對 SBOM，並用新版本驗證設定。
+2. 最多等 5 分鐘（`--wait-minutes`），讓還在送往 Zulip 的訊息送完。
+3. 停止 observer 與橋接，用執行中的版本備份到 `/var/backups/jt-oz-bridge/pre-upgrade-<時間>`。
+4. 遷移資料庫，切換兩個 unit 的版本 drop-in 與 CLI symlink。
+5. 啟動橋接，等 `/readyz` 就緒後再啟動 observer。
+6. 觀察橋接兩分鐘：兩個 unit 都維持執行且沒有重啟，`ExecStart` 指向新版本；journal 沒有 `root_watch_lost`、`runtime_component_failed` 或 traceback；OpenCode 的行程沒有變。
+
+失敗時的處理：
+
+- **schema 改變之前：** 自動切回前一版，結束碼 2，資料庫沒有變動。
+- **schema 已改變：** 停止橋接，結束碼 3。請用前一版還原備份（下方第 6 步情況 B），或修好後往前走。
+
+之後若要撤銷上一次升級，執行 `sudo /opt/jt-oz-bridge/install.py rollback`；前提是那次升級沒有改變 schema。
+
+unit 檔和安裝包裡的不同時，它只會提醒、不會替換，也永遠不改設定。需要改設定或 unit 的版本會在說明中註明，請依第 1 步手動處理。每次執行都記錄在 `/opt/jt-oz-bridge/install-history.jsonl`。
+
+以下是手動步驟。
+
 目錄配置與慣例同[安裝](INSTALL_zh-tw.md)：root shell 使用 `umask 022` 與 `UV_LINK_MODE=copy`、服務帳號 `jtoz`、版本放在 `/opt/jt-oz-bridge/releases/<wheel-sha256>/`，並以 drop-in `50-release.conf` 選擇版本。
 
 ## 開始之前
