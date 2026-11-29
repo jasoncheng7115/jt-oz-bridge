@@ -79,7 +79,7 @@ Rolling back to a release older than button-saved queue replies leaves receipts 
 
 ## Onboard a project
 
-Run `ops/server/onboard_root.py` with the selected release's Python, as root. It proves one existing conversation against this host using read-only requests and controlled test files. It never opens the OpenCode database and never restarts OpenCode.
+Run `ops/server/onboard_root.py` with the selected release's Python, as root. It proves one existing conversation against this host using read-only requests and controlled test files, and adds it to the runtime manifest the bridge already has; it does not write a first manifest. It never opens the OpenCode database and never restarts OpenCode.
 
 The spec file names `tag`, `release`, `project_id`, `directory`, `session_id`, `native_project_id` and `probe_socket`.
 

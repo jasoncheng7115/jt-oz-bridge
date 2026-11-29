@@ -79,7 +79,7 @@ runuser -u <服務帳號> -- "$R/venv/bin/jt-oz-bridge" --config /etc/jt-oz-brid
 
 ## 納管專案
 
-用選定版本的 Python 以 root 執行 `ops/server/onboard_root.py`。它用唯讀請求和受控測試檔，在這台主機上證明一個既有對話。它不開 OpenCode 資料庫，也不重啟 OpenCode。
+用選定版本的 Python 以 root 執行 `ops/server/onboard_root.py`。它用唯讀請求和受控測試檔，在這台主機上證明一個既有對話，並把它加進橋接已有的 runtime manifest；它不會寫出第一份 manifest。它不開 OpenCode 資料庫，也不重啟 OpenCode。
 
 spec 檔要寫 `tag`、`release`、`project_id`、`directory`、`session_id`、`native_project_id` 和 `probe_socket`。
 

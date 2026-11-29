@@ -118,7 +118,7 @@ On desktop, questions come with buttons; the phone app shows no buttons, so type
 
 The bridge runs on Linux with systemd, next to an existing OpenCode server, as a dedicated non-root user. Each release is installed side by side in its own directory named after the wheel's SHA-256, with hash-locked dependencies and a CycloneDX SBOM, so switching back is a matter of pointing the service at the previous directory.
 
-One command installs it, or upgrades it with an automatic rollback: `sudo ./install.py` in the release's install bundle, online or offline. `install.py zulip` then connects Zulip and finds the channel and user IDs by itself. See [Install: quick install](docs/INSTALL.md#quick-install).
+One command installs it, or upgrades it with an automatic rollback: `sudo ./install.py` in the release's install bundle, online or offline. `install.py zulip` then connects Zulip and finds the channel and user IDs by itself. See [Install: quick install](docs/INSTALL.md#quick-install). Connecting OpenCode on a new host is not packaged yet: no released tool writes the first conversation's runtime manifest ([Install: OpenCode](docs/INSTALL.md#opencode)).
 
 | Guide | Contents |
 |---|---|

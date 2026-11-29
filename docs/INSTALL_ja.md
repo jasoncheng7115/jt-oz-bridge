@@ -29,7 +29,7 @@ sudo ./install.py
 - 暗号鍵とデータベースを作成します。
 - ユニットとリリース指定の drop-in をインストールして起動し、`/readyz` が準備完了になるまで待ちます。
 
-既存の設定、鍵、ユニットファイルは残します。ブリッジと同じく、OpenCode には一切触れません。表示されたら `/etc/jt-oz-bridge/secrets/master.key` をバックアップし、[Zulip と OpenCode の接続](#11-zulip-と-opencode-の接続)に進んでください。
+既存の設定、鍵、ユニットファイルは残します。ブリッジと同じく、OpenCode には一切触れません。表示されたら `/etc/jt-oz-bridge/secrets/master.key` をバックアップし、[Zulip と OpenCode の接続](#11-zulip-と-opencode-の接続)に進んでください。OpenCode の部分は、新しいホストではまだツール化されていません。
 
 **オフライン。** 同じアーキテクチャのネットワークにつながるマシンでバンドルを展開し、`./install.py download --with-python --with-uv` を実行します。依存パッケージの wheel、CPython 3.13、`uv` が追加され、`SHA256SUMS` が書き直されます。このディレクトリをホストに運び、`sudo ./install.py` を実行すれば、ネットワークなしでインストールできます。
 
@@ -353,10 +353,12 @@ journalctl -u jt-oz-bridge --since -5min -p warning --no-pager
 
 ### OpenCode
 
+**新しいホストではまだツール化されていません。** ブリッジはランタイムマニフェストを通してのみ OpenCode に接続します。これは GET だけで集めた証拠で、OpenCode の正確なビルド、そのプロセスとデータセット、最初の会話のルール、モデル設定、完了したターンを含みます。`onboard_root.py` は、このマニフェストをすでに持つブリッジにプロジェクトを追加するものです。最初のマニフェストを書き出すツールはまだリリースされていないため、新しいホストでは以下の手順だけでは OpenCode への接続が完了しません。ブリッジ本体、アップグレード、Zulip の接続はこれに依存しません。
+
 1. OpenCode は専用のアカウントですでに動作し、ループバックで待ち受けている必要があります（例：`opencode serve --hostname 127.0.0.1 --port 4096`。`ops/server/opencode.service` はユニットの例です）。ブリッジの設定作業の一環として OpenCode を再起動させないでください。
 2. `[[opencode_backends]]` で `enabled = true`、`base_url` を設定し、サーバーが認証を求める場合は `credential_ref` を `file:` 参照で設定します。`[[projects]]` にはプロジェクトとそのワークスペースディレクトリを記述します。
 3. どの OpenCode プロセス、データセット、ディレクトリが本物かを証明する、読み取り専用の補助サービスをインストールします。`ops/server/owner-probe.py` と `directory-probe.py` を `/opt/jt-oz-bridge/` にコピーし、`jt-opencode-owner.socket`／`.service` と `jt-opencode-directory.socket`／`.service` をインストールして、両方のサービスの `User=`／`Group=` を OpenCode を動かしているアカウントに変更します。ソケットは、JSON 設定（登録手順で作成されます）ができてから有効にします。
-4. `ops/server/onboard_root.py`（`prepare`、`directory`、`probe`、`cleanup`、`seal`）でプロジェクトを登録します。手順は [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project)（英語）にあります。読み取り専用のリクエストと管理されたテストファイルで既存のセッションを 1 つ証明し、封印された設定、ランタイムの登録情報、ローカルオブザーバーのポリシーを書き出します。OpenCode のデータベースを開くことも、OpenCode を再起動することもありません。
+4. 2 つ目以降のプロジェクトは `ops/server/onboard_root.py`（`prepare`、`directory`、`probe`、`cleanup`、`seal`）で登録します。手順は [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project)（英語）にあります。読み取り専用のリクエストと管理されたテストファイルで既存のセッションを 1 つ証明し、封印された設定、ランタイムの登録情報、ローカルオブザーバーのポリシーを書き出します。OpenCode のデータベースを開くことも、OpenCode を再起動することもありません。
 5. ブリッジを停止した状態で、封印された設定を使ってサービスユーザーとして `enroll-runtime` を実行し、封印されたファイルを配置して、再び起動します。
 
    ```sh

@@ -29,7 +29,7 @@ sudo ./install.py
 - It creates the encryption key and the database.
 - It installs the unit with its release drop-in, starts it and waits until `/readyz` says ready.
 
-It keeps an existing configuration, key and unit file. Like the bridge, it never touches OpenCode. Back up `/etc/jt-oz-bridge/secrets/master.key` when it tells you to, then continue with [Connect Zulip and OpenCode](#11-connect-zulip-and-opencode).
+It keeps an existing configuration, key and unit file. Like the bridge, it never touches OpenCode. Back up `/etc/jt-oz-bridge/secrets/master.key` when it tells you to, then continue with [Connect Zulip and OpenCode](#11-connect-zulip-and-opencode). Its OpenCode part is not packaged yet for a new host.
 
 **Offline.** On a connected machine of the same architecture, unpack the bundle and run `./install.py download --with-python --with-uv`. This adds the dependency wheels, CPython 3.13 and `uv`, and rewrites `SHA256SUMS`. Carry the directory to the host and run `sudo ./install.py` there; it installs without network.
 
@@ -353,10 +353,12 @@ Do this one project at a time, starting with a disposable one. The detailed proc
 
 ### OpenCode
 
+**Not packaged yet for a new host.** The bridge reaches OpenCode only through a runtime manifest: GET-only evidence about the exact OpenCode build, its process and dataset, and the first conversation's rules, model settings and finished turns. `onboard_root.py` adds a project to a bridge that already has such a manifest. No released tool writes the first one yet, so on a new host the steps below do not yet complete the OpenCode connection. The bridge itself, the upgrade path and the Zulip connection do not depend on it.
+
 1. OpenCode must already run under its own account, listening on loopback (for example `opencode serve --hostname 127.0.0.1 --port 4096`; `ops/server/opencode.service` is an example unit). Do not let anything restart it as part of the bridge setup.
 2. In `[[opencode_backends]]`, set `enabled = true`, `base_url` and, if your server requires one, `credential_ref` as a `file:` reference. In `[[projects]]`, describe the project and its workspace directory.
 3. Install the read-only helpers that prove which OpenCode process, dataset and directory are the real ones. Copy `ops/server/owner-probe.py` and `directory-probe.py` to `/opt/jt-oz-bridge/`, install `jt-opencode-owner.socket` / `.service` and `jt-opencode-directory.socket` / `.service`, and set `User=` / `Group=` in both services to the account that runs OpenCode. Enable the sockets once their JSON configuration exists (the onboarding step writes it).
-4. Onboard the project with `ops/server/onboard_root.py` (`prepare`, `directory`, `probe`, `cleanup`, `seal`), as described in [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project). It proves one existing session with read-only requests and controlled test files, and writes a sealed configuration, the runtime enrollment and the local observer policy. It never opens OpenCode's database and never restarts OpenCode.
+4. Onboard each further project with `ops/server/onboard_root.py` (`prepare`, `directory`, `probe`, `cleanup`, `seal`), as described in [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project). It proves one existing session with read-only requests and controlled test files, and writes a sealed configuration, the runtime enrollment and the local observer policy. It never opens OpenCode's database and never restarts OpenCode.
 5. With the bridge stopped, run `enroll-runtime` as the service user with the sealed configuration, install the sealed files, and start again:
 
    ```sh

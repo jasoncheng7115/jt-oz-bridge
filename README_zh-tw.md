@@ -118,7 +118,7 @@ OpenCode 維持私有。啟動、停止或升級橋接，都不會啟動、重�
 
 橋接在 Linux（systemd）上、與既有的 OpenCode 伺服器並行，以專用的非 root 帳號執行。每個版本都並列安裝在以 wheel SHA-256 命名的獨立目錄中，相依套件以雜湊鎖定並附 CycloneDX SBOM；要退回時，只要把服務指回前一個目錄即可。
 
-一個指令就能安裝，或升級並在失敗時自動退回：在版本的安裝包裡執行 `sudo ./install.py`，線上或離線都可以。接著用 `install.py zulip` 連接 Zulip，頻道與使用者 ID 由它自己查。詳見[安裝：快速安裝](docs/INSTALL_zh-tw.md#快速安裝)。
+一個指令就能安裝，或升級並在失敗時自動退回：在版本的安裝包裡執行 `sudo ./install.py`，線上或離線都可以。接著用 `install.py zulip` 連接 Zulip，頻道與使用者 ID 由它自己查。詳見[安裝：快速安裝](docs/INSTALL_zh-tw.md#快速安裝)。在新主機上連接 OpenCode 還沒有工具：目前沒有已發布的工具能寫出第一個對話的 runtime manifest（[安裝：OpenCode](docs/INSTALL_zh-tw.md#opencode)）。
 
 | 文件 | 內容 |
 |---|---|

@@ -29,7 +29,7 @@ sudo ./install.py
 - 建立加密金鑰與資料庫。
 - 安裝 unit 和指定版本的 drop-in，啟動服務，等到 `/readyz` 回報就緒。
 
-已存在的設定、金鑰與 unit 檔都會保留。它和橋接一樣，永遠不碰 OpenCode。它提醒時請備份 `/etc/jt-oz-bridge/secrets/master.key`，接著做[連接 Zulip 與 OpenCode](#11-連接-zulip-與-opencode)。
+已存在的設定、金鑰與 unit 檔都會保留。它和橋接一樣，永遠不碰 OpenCode。它提醒時請備份 `/etc/jt-oz-bridge/secrets/master.key`，接著做[連接 Zulip 與 OpenCode](#11-連接-zulip-與-opencode)。其中 OpenCode 的部分，新主機還無法用現有工具完成。
 
 **離線安裝。** 在一台架構相同、可連網的機器上解開安裝包，執行 `./install.py download --with-python --with-uv`。它會加入相依套件的 wheel、CPython 3.13 與 `uv`，並重寫 `SHA256SUMS`。把整個目錄帶到主機上執行 `sudo ./install.py`，不需要網路。
 
@@ -353,10 +353,12 @@ journalctl -u jt-oz-bridge --since -5min -p warning --no-pager
 
 ### OpenCode
 
+**新主機還無法用現有工具完成。** 橋接只透過 runtime manifest 連到 OpenCode：裡面是只用 GET 取得的證據，涵蓋確切的 OpenCode 版本、它的行程與資料集，以及第一個對話的規則、模型設定和已完成的回合。`onboard_root.py` 是在已有這份 manifest 的橋接上再加一個專案；目前還沒有任何已發布的工具能寫出第一份，所以在新主機上，下面的步驟還無法完成 OpenCode 連線。橋接本身、升級和 Zulip 連線都不受影響。
+
 1. OpenCode 必須已用自己的帳號執行，並只在 loopback 監聽（例如 `opencode serve --hostname 127.0.0.1 --port 4096`；`ops/server/opencode.service` 是範例單元）。設定橋接的過程中，不要讓任何東西重啟它。
 2. 在 `[[opencode_backends]]` 設定 `enabled = true`、`base_url`；若伺服器需要憑證，以 `file:` 參照設定 `credential_ref`。在 `[[projects]]` 描述專案與其工作目錄。
 3. 安裝唯讀輔助服務，用來證明哪個 OpenCode 行程、資料集與目錄才是真的。把 `ops/server/owner-probe.py` 與 `directory-probe.py` 複製到 `/opt/jt-oz-bridge/`，安裝 `jt-opencode-owner.socket`／`.service` 與 `jt-opencode-directory.socket`／`.service`，並把兩個服務的 `User=`／`Group=` 改成執行 OpenCode 的帳號。等它們的 JSON 設定存在後（由納管步驟產生）再啟用 socket。
-4. 用 `ops/server/onboard_root.py`（`prepare`、`directory`、`probe`、`cleanup`、`seal`）納管專案，作法見[維運：納管專案](OPERATIONS_SOP_zh-tw.md)。它以唯讀請求與受控測試檔證明一個既有 session，並寫出封存的設定、runtime enrollment 與本機 observer 政策；過程中不會開啟 OpenCode 的資料庫，也不會重啟 OpenCode。
+4. 用 `ops/server/onboard_root.py`（`prepare`、`directory`、`probe`、`cleanup`、`seal`）納管之後的每個專案，作法見[維運：納管專案](OPERATIONS_SOP_zh-tw.md)。它以唯讀請求與受控測試檔證明一個既有 session，並寫出封存的設定、runtime enrollment 與本機 observer 政策；過程中不會開啟 OpenCode 的資料庫，也不會重啟 OpenCode。
 5. 在橋接停止時，以服務帳號用封存的設定執行 `enroll-runtime`，安裝封存的檔案，再重新啟動：
 
    ```sh
