@@ -187,6 +187,8 @@ GRAPH_RACE_CODES = frozenset(
         "original_session_registration_proof_expired",
         "original_graph_update_publication_head_changed",
         "original_graph_update_expired_or_replaced",
+        "original_graph_update_preparation_deadline_expired",
+        "original_graph_initial_deadline_expired",
         "original_session_graph_maintenance_authority_changed",
     }
 )
@@ -939,6 +941,7 @@ class ConsumerPipeline:
         if self.transcript_output is not None:
             self.transcript_output.gap_notice_due = self.gap_notice_due
             self.transcript_output.creates_here = self.creates_here
+            self.transcript_output.compacts_here = self.compacts_here
             self.transcript_output.diff_here = self.diff_here
         self.draft_output = (
             TranscriptDraftPublisher(
@@ -1367,8 +1370,8 @@ class ConsumerPipeline:
                 self.defer("original_graph_native_unavailable", error)
                 delay = min(GRAPH_RETRY_SECONDS, max(self.interval, delay * 2))
             except (ContractError, Conflict, AccessDenied) as error:
-                # A session that changed mid-read, or a proof that took too long,
-                # is read again. Every other typed refusal still stops the worker.
+                # A session that changed mid-read, or a proof or preparation that
+                # took too long (nothing is journaled before commit), is read again. Every other typed refusal still stops the worker.
                 if str(error) not in GRAPH_RACE_CODES:
                     raise
                 self.defer("original_graph_changed_while_reading", error)
@@ -1891,6 +1894,11 @@ class ConsumerPipeline:
             project.template.scope.backend_id,
             project.template.scope.backend_identity,
         ) == (binding.backend_id, binding.backend_identity)
+
+    def compacts_here(self, binding: Binding) -> bool:
+        """Whether `!compact` in this binding's topic can compact its conversation."""
+        controls = self.router.lifecycle_controls
+        return controls is not None and controls.available(binding, "compact")
 
     def diff_here(self, binding: Binding) -> bool:
         """Whether `!diff` in this binding's topic shows its conversation's changes."""

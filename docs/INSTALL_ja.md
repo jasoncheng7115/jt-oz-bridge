@@ -2,34 +2,32 @@
 
 [English](INSTALL.md) · [繁體中文](INSTALL_zh-tw.md) · 日本語 · [アップグレード](UPGRADE_ja.md) · [アンインストール](UNINSTALL_ja.md) · [概要](../README_ja.md)
 
-このガイドでは、すでに OpenCode が動いている Linux ホストに、ブリッジを systemd サービスとしてインストールします。インターネットから、またはオフライン（エアギャップ）バンドルからインストールできます。jt-oz-bridge `0.1.3` は**開発プレビュー**であり、実際の利用者とモバイルでの受け入れは完了していません。まずは使い捨ての OpenCode プロジェクトで始めてください。
+このガイドでは、すでに OpenCode が動いている Linux ホストに、ブリッジを systemd サービスとしてインストールします。インターネットから、またはオフライン（エアギャップ）バンドルからインストールできます。jt-oz-bridge `0.1.4` は**開発プレビュー**であり、実際の利用者とモバイルでの受け入れは完了していません。まずは使い捨ての OpenCode プロジェクトで始めてください。
 
 ブリッジが OpenCode をインストール、起動、再起動、アップグレードすることはなく、OpenCode のデータベースを読むことも、問題を回避するためにセッションを作成またはコピーすることもありません。インストール作業中もこの原則を守ってください。
 
 ## クイックインストール
 
-各リリースにはインストールバンドル `jt-oz-bridge-<version>.tar.gz` が付いています。中身は wheel、その SBOM、ハッシュ固定の `requirements.txt`、設定例、systemd ユニット、`install.py` です。ホストで次を実行します。
+OpenCode が動いているホストで、3 つの手順を行います。
+
+**1. インストール。** 各リリースにはインストールバンドル `jt-oz-bridge-<version>.tar.gz` が付いています。中身は wheel、その SBOM、ハッシュ固定の依存パッケージ、systemd ユニット、`install.py` です。
 
 ```sh
-VERSION=0.1.3
+VERSION=0.1.4
 BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
 curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
 tar -xzf jt-oz-bridge-$VERSION.tar.gz && cd jt-oz-bridge-$VERSION
-sudo ./install.py --plan    # 何をするかを表示するだけで、何も変更しない
 sudo ./install.py
 ```
 
-`install.py` はバンドル自身の `SHA256SUMS` で全ファイルを確認してから、下の 3〜10 節を行います。
+`install.py` はバンドルの `SHA256SUMS` で全ファイルを確認してから、`jtoz` ユーザー、リリースの venv、短い設定ファイル、暗号鍵、データベースを作成し、サービスを起動します（下の 3〜10 節）。`sudo ./install.py --plan` は同じ手順を表示するだけで、何も変更しません。既存の設定、鍵、ユニットファイルは残し、ブリッジと同じく OpenCode には一切触れません。表示されたら `/etc/jt-oz-bridge/secrets/master.key` をバックアップしてください。
 
-- `jtoz` ユーザーとディレクトリを作成します。
-- `/root` と `/home` の外にある CPython 3.13 を探します。見つからず、`PATH` に `uv` があれば、`uv` で 1 つインストールします。
-- リリースの venv をハッシュ固定の依存パッケージで作成し、SBOM を確認します。
-- 設定例から `/etc/jt-oz-bridge/config.toml` を書き出します。連携はすべて無効のままです。
-- 暗号鍵とデータベースを作成します。
-- ユニットとリリース指定の drop-in をインストールして起動し、`/readyz` が準備完了になるまで待ちます。
+**2. Zulip の接続。** Zulip で管理者権限のない generic bot と、Bot と使ってよい人だけが入ったプライベートチャンネルを作成します。インストールの最後に「Connect Zulip now?」と聞かれたら Enter を押すか、後で `sudo /opt/jt-oz-bridge/install.py zulip` を実行します。Zulip のアドレス、Bot のメールアドレス、チャンネル、Bot の API キーを尋ね、GET リクエストだけで確認し、チャンネルとユーザーの ID を自分で設定に書き込みます（[詳細](#zulip)）。
 
-既存の設定、鍵、ユニットファイルは残します。ブリッジと同じく、OpenCode には一切触れません。表示されたら `/etc/jt-oz-bridge/secrets/master.key` をバックアップし、[Zulip と OpenCode の接続](#11-zulip-と-opencode-の接続)に進んでください。OpenCode の部分は、新しいホストではまだツール化されていません。
+**3. OpenCode の接続。** 新しいホストではまだツール化されていません。[OpenCode](#opencode) を参照してください。
+
+どの手順でも設定ファイルを手で編集する必要はありません。`install.py` が書く設定は鍵ファイルの場所だけで、ほかの設定はすべて既定値のままです。バンドルの `config.example.toml` に全設定が載っているので、変えたい項目だけ 1 行追加します。
 
 **オフライン。** 同じアーキテクチャのネットワークにつながるマシンでバンドルを展開し、`./install.py download --with-python --with-uv` を実行します。依存パッケージの wheel、CPython 3.13、`uv` が追加され、`SHA256SUMS` が書き直されます。このディレクトリをホストに運び、`sudo ./install.py` を実行すれば、ネットワークなしでインストールできます。
 
@@ -193,7 +191,7 @@ PY=$(echo /opt/jt-oz-bridge/python/cpython-3.13.*/bin/python3.13)
 ```sh
 cd /path/to/jt-oz-bridge-<version>
 sha256sum -c SHA256SUMS
-VERSION=0.1.3
+VERSION=0.1.4
 WHEEL=jt_oz_bridge-$VERSION-py3-none-any.whl
 SHA=$(sha256sum "$WHEEL" | cut -d' ' -f1)
 R=/opt/jt-oz-bridge/releases/$SHA
@@ -260,24 +258,17 @@ pip で作成した venv では、`uv pip freeze` の行を `"$R/venv/bin/pip" f
 
 ## 8. 設定
 
-ソースアーカイブを一時的な場所に展開し、設定例から始めます。
+ソースアーカイブを一時的な場所に展開します。9 節のユニットはここから取ります。
 
 ```sh
 tar -xzf jt-oz-bridge-src.tar.gz            # creates ./jt-oz-bridge-src/
-install -o root -g jtoz -m 640 jt-oz-bridge-src/config.example.toml /etc/jt-oz-bridge/config.toml
 ```
 
-最初の起動では鍵の参照だけを変更し、連携はすべて無効のままにします。
+`jt-oz-bridge-src/config.example.toml` に全設定と既定値が載っています。`/etc/jt-oz-bridge/config.toml` を `root:jtoz` 640 で作り、変える行だけを書きます。
+
+最初の起動に必要なのは鍵の参照だけです。ほかの設定、すべての連携（無効）、データベース（`/var/lib/jt-oz-bridge` の `bridge.db`）は既定値のままなので、ファイルはこれだけで足ります。`install.py` が書くものも同じです。
 
 ```toml
-[app]
-state_dir = "/var/lib/jt-oz-bridge"
-bind_host = "127.0.0.1"
-bind_port = 8765
-
-[database]
-url = "sqlite+aiosqlite:////var/lib/jt-oz-bridge/bridge.db"
-
 [security]
 secret_key_ref = "file:/etc/jt-oz-bridge/secrets/master.key"
 ```
@@ -334,14 +325,13 @@ journalctl -u jt-oz-bridge --since -5min -p warning --no-pager
 
 1. Zulip で **generic bot** を作成します（個人設定 → ボット → 新しいボットを追加）。管理者権限は与えないでください。
 2. 履歴を保護した**プライベート**チャンネルを作成します。Bot と、そのチャンネルが扱うプロジェクトを使ってよい人だけを追加してください。チャンネルのメンバーは全員そのトピックを読めます。
-3. 1 つのコマンドで接続します。
+3. 1 つのコマンドで接続します（インストールの最後にそのまま実行するか聞かれます）。
 
    ```sh
-   sudo /opt/jt-oz-bridge/install.py zulip --url https://chat.example.com \
-     --bot-email oz-bridge-bot@chat.example.com --channel jt-oz-bridge
+   sudo /opt/jt-oz-bridge/install.py zulip
    ```
 
-   Bot の API キーを表示せずに尋ね、`/etc/jt-oz-bridge/secrets/zulip-api-key`（`jtoz`、600）に保存します。GET リクエストだけで、そのアカウントが管理者権限のない Bot であること、チャンネルがプライベートで Bot が参加していることを確認します。次にチャンネルのメンバーを一覧し、インストール済みのリリースで検証してから、そのユーザー ID とチャンネル ID を `[[zulip_realms]]` に書き込みます。元のファイルは `config.toml.<時刻>` として残ります。
+   Zulip のアドレス、Bot のメールアドレス、チャンネル（既定は `jt-oz-bridge`）を尋ねます。スクリプトでは `--url`、`--bot-email`、`--channel` で渡せます。Bot の API キーを表示せずに尋ね、`/etc/jt-oz-bridge/secrets/zulip-api-key`（`jtoz`、600）に保存します。GET リクエストだけで、そのアカウントが管理者権限のない Bot であること、チャンネルがプライベートで Bot が参加していることを確認します。次にチャンネルのメンバーを一覧し、インストール済みのリリースで検証してから、そのユーザー ID とチャンネル ID を `[[zulip_realms]]` に書き込みます（表がなければ追加します）。元のファイルは `config.toml.<時刻>` として残ります。
 
    - `--plan` は同じ内容を表示するだけで、何も変更しません。
    - チャンネルが複数あれば `--channel` を繰り返します。メンバーが変わったらもう一度実行してください。

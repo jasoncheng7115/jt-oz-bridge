@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from jt_oz_bridge.config import load_settings
+
 ROOT = Path(__file__).parents[2]
 TOOL = ROOT / "ops" / "server" / "install.py"
 SPEC = importlib.util.spec_from_file_location("install_tool", TOOL)
@@ -24,7 +26,7 @@ tool = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = tool  # dataclasses look the module up while it loads
 SPEC.loader.exec_module(tool)
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 COMPONENTS = [("aiosqlite", "0.21.0"), ("SQLAlchemy", "2.0.41")]
 OLD = "a" * 64
 
@@ -84,6 +86,9 @@ class FakeHost(tool.Host):
         self.loaded = {"jt-oz-bridge.service", "jt-oz-observer.service", "opencode.service"}
         self.zulip = {}
         self.secret = ""
+        self.terminal = False
+        self.answers = []
+        self.prompts = []
 
     def zulip_get(self, url, auth):
         self.commands.append(["GET", url, auth])
@@ -94,6 +99,13 @@ class FakeHost(tool.Host):
 
     def ask_secret(self, prompt):
         return self.secret
+
+    def ask(self, prompt):
+        self.prompts.append(prompt)
+        return self.answers.pop(0)
+
+    def interactive(self):
+        return self.terminal
 
     def run(self, command, *, check=True, env=None):
         self.commands.append(command)
@@ -288,13 +300,11 @@ def test_a_first_install_sets_up_everything_and_starts_the_service(tmp_path):
     assert ["useradd"] == [c[0] for c in host.commands if c[0] == "useradd"]
     install = next(c for c in host.commands if "--require-hashes" in c)
     assert install[-1] == str(release / "requirements.txt")
-    config = place.config.read_text()
-    example = (ROOT / "config.example.toml").read_text()
     key = place.secrets / "master.key"
-    assert config == example.replace(
-        'secret_key_ref = "env:JTOZ_SECRET_KEY"', f'secret_key_ref = "file:{key}"'
-    )
+    assert place.config.read_text() == tool.CONFIG_TEMPLATE.format(key=key)
     assert oct(place.config.stat().st_mode & 0o777) == "0o640"
+    # Without a terminal nothing is asked.
+    assert host.prompts == []
     dropin = (place.dropins(tool.MAIN) / tool.RELEASE_DROPIN).read_text()
     assert f"ExecStart={release}/venv/bin/jt-oz-bridge --config {place.config} serve" in dropin
     assert (place.units / tool.MAIN).read_bytes() == (ROOT / "ops/server" / tool.MAIN).read_bytes()
@@ -302,6 +312,50 @@ def test_a_first_install_sets_up_everything_and_starts_the_service(tmp_path):
     assert (place.prefix / "install.py").read_bytes() == TOOL.read_bytes()
     history = [json.loads(line) for line in place.history.read_text().splitlines()]
     assert history[-1]["action"] == "install" and history[-1]["new"] == wheel_sha
+
+
+def test_the_short_first_configuration_is_the_defaults_with_the_key_file(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text(tool.CONFIG_TEMPLATE.format(key="/etc/jt-oz-bridge/secrets/master.key"))
+    settings = load_settings(path)
+    assert settings.security.secret_key_ref == "file:/etc/jt-oz-bridge/secrets/master.key"
+    assert settings.database.url is None and settings.database.url_ref is None
+    assert settings.app.state_dir == Path("/var/lib/jt-oz-bridge")
+    assert not settings.runtime.enabled
+    assert (settings.zulip_realms, settings.opencode_backends, settings.projects) == ([], [], [])
+
+
+def test_a_first_install_at_a_terminal_offers_to_connect_zulip(tmp_path):
+    root, _ = make_bundle(tmp_path)
+    built, bundle, host, place = installer(tmp_path, root)
+    host.terminal, host.secret, host.zulip = True, KEY, zulip_answers()
+    host.answers = ["", "https://chat.example.com", "bot@example.com", ""]
+    assert built.first_install(bundle) == tool.EXIT_OK
+    assert host.prompts[0] == "Connect Zulip now? [Y/n] "
+    assert "[jt-oz-bridge]" in host.prompts[-1]
+    realm = load_settings(place.config).zulip_realms[0]
+    assert (realm.id, realm.enabled, realm.allowed_channel_ids) == ("primary", True, [4])
+    assert (realm.allowed_user_ids, realm.bot_email) == ([8, 9], "bot@example.com")
+
+
+def test_a_first_install_leaves_zulip_for_later_when_told_no_or_when_zulip_refuses(
+    tmp_path, capsys
+):
+    root, _ = make_bundle(tmp_path)
+    built, bundle, host, place = installer(tmp_path, root)
+    host.terminal, host.answers = True, ["n"]
+    assert built.first_install(bundle) == tool.EXIT_OK
+    assert "[[zulip_realms]]" not in place.config.read_text()
+    assert "install.py zulip" in capsys.readouterr().out
+    root2, _ = make_bundle(tmp_path / "second")
+    built, bundle, host, place = installer(tmp_path / "second", root2)
+    host.terminal, host.secret, host.zulip = True, KEY, zulip_answers(private=False)
+    host.answers = ["y", "https://chat.example.com", "bot@example.com", "jt-oz-bridge"]
+    assert built.first_install(bundle) == tool.EXIT_OK
+    out = capsys.readouterr().out
+    assert "Zulip is not connected yet" in out and "is public" in out
+    assert "[[zulip_realms]]" not in place.config.read_text()
+    assert not (place.secrets / "zulip-api-key").exists()
 
 
 def test_a_first_install_keeps_a_configuration_and_key_that_exist(tmp_path):
@@ -613,6 +667,38 @@ def test_connecting_zulip_fills_in_the_realm_from_the_channel_with_get_requests_
     # Run again: nothing left to change.
     assert connect(place, host) == tool.EXIT_OK
     assert "nothing to change" in capsys.readouterr().out
+
+
+def test_zulip_adds_the_realm_to_the_short_first_configuration(tmp_path):
+    place, host = zulip_host(tmp_path)
+    key = place.secrets / "master.key"
+    place.config.write_text(tool.CONFIG_TEMPLATE.format(key=key))
+    assert connect(place, host) == tool.EXIT_OK
+    text = place.config.read_text()
+    assert text.startswith(tool.CONFIG_TEMPLATE.format(key=key))
+    settings = load_settings(place.config)
+    realm = settings.zulip_realms[0]
+    assert (realm.id, realm.url, realm.allowed_channel_ids) == (
+        "primary",
+        "https://chat.example.com",
+        [4],
+    )
+    assert settings.security.secret_key_ref == f"file:{key}"
+
+
+def test_zulip_asks_for_what_the_command_line_left_out_and_only_at_a_terminal(tmp_path):
+    place, host = zulip_host(tmp_path)
+    built = tool.Installer(place, host)
+    with pytest.raises(tool.Stop, match="--url, --bot-email and --channel"):
+        built.connect_zulip("https://chat.example.com", None, [], None)
+    assert host.prompts == [] and not host.commands
+    host.terminal = True
+    host.answers = ["bot@example.com", "jt-oz-bridge"]
+    assert built.connect_zulip("https://chat.example.com", None, [], None) == tool.EXIT_OK
+    assert len(host.prompts) == 2
+    assert tool.tomllib.loads(place.config.read_text())["zulip_realms"][0]["bot_email"] == (
+        "bot@example.com"
+    )
 
 
 def test_a_zulip_plan_writes_nothing(tmp_path):

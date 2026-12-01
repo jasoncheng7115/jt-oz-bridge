@@ -602,6 +602,8 @@ class V2PublicFeed:
     # Trusted one-time composition only. All detached graph proofs/guards share this
     # feed, so they observe one readiness pointer. Absent means legacy behavior.
     agent_configuration: Any = None
+    # Projects whose Roots, chat-created ones included, may compact (runtime manifest).
+    compaction_projects: frozenset[str] = frozenset()
 
     def __init__(
         self,

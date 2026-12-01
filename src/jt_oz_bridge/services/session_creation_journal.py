@@ -28,6 +28,7 @@ from jt_oz_bridge.domain.session_creation import (
     RootCreationTemplate,
     SessionCreationIntent,
 )
+from jt_oz_bridge.domain.session_lifecycle import SessionRename
 from jt_oz_bridge.presentation.commands import parse_input
 from jt_oz_bridge.security.policy import ROLES, AccessDenied, Permission
 from jt_oz_bridge.services.binding_scope_history import scope as binding_scope
@@ -68,6 +69,16 @@ def first_prompt(source: HumanMessage, raw: object) -> HumanMessage:
     ):
         raise Conflict("creation_first_prompt_scope_changed")
     return prompt
+
+
+def topic_title(topic: str) -> str | None:
+    """The Zulip topic as the new conversation's title, so it is not shown by its ID."""
+    title = topic.strip()
+    try:
+        SessionRename(previous_title="", target_title=title)
+    except ValueError:
+        return None
+    return title
 
 
 class SessionCreationJournal:
@@ -269,14 +280,17 @@ class SessionCreationJournal:
                 or parsed.kind != "command"
                 or parsed.command != "choose"
                 or parsed.arguments != str(choice)
-                or intent.title is not None
+                or intent.title not in {None, topic_title(source.topic)}
             ):
                 raise Conflict("creation_original_command_changed")
         elif (
             parsed.kind != "command"
             or parsed.command != "new"
             or not arguments
-            or (arguments[1].strip() if len(arguments) == 2 else None) != intent.title
+            or intent.title
+            not in (
+                {arguments[1].strip()} if len(arguments) == 2 else {None, topic_title(source.topic)}
+            )
         ):
             raise Conflict("creation_original_command_changed")
         if payload.get("prompt") is not None:
@@ -467,7 +481,9 @@ class SessionCreationJournal:
             native_session_id="ses_jtoz_" + uuid4().hex,
             source_sha256=digest(message.model_dump(mode="json")),
             owner_epoch=await epoch() if epoch is not None else project.owner_epoch,
-            title=arguments[1].strip() if offer is None and len(arguments) == 2 else None,
+            title=arguments[1].strip()
+            if offer is None and len(arguments) == 2
+            else topic_title(message.topic),
         )
         binding = Binding(
             realm_id=message.realm_id,

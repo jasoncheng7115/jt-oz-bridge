@@ -7,7 +7,7 @@
 <p align="center"><strong>Talk to your AI coding agent from chat.<br>OpenCode × Zulip, self-hosted on your own infrastructure.</strong></p>
 
 <p align="center">
-  <img src="docs/assets/status-preview.svg" alt="Development preview: 0.1.3" height="24">
+  <img src="docs/assets/status-preview.svg" alt="Development preview: 0.1.4" height="24">
   <img src="docs/assets/runtime-python.svg" alt="Python 3.13" height="24">
   <a href="LICENSE"><img src="docs/assets/license-gpl3.svg" alt="GPL-3.0" height="24"></a>
   <img src="docs/assets/deployment-self-hosted.svg" alt="Self-hosted" height="24">
@@ -21,7 +21,7 @@ Zulip, the bridge, OpenCode and your model servers can all run on your own equip
 
 [Why](#why-jt-oz-bridge) · [Architecture](#how-it-fits-together) · [Commands](#chat-commands) · [Install](#install-upgrade-and-uninstall) · [Security](#security-model) · [Development](#development-quick-start) · [Testing](#testing-and-release-gates) · [Documentation](#documentation) · [License](#license)
 
-> **Status: development preview `0.1.3`.**  
+> **Status: development preview `0.1.4`.**  
 > This is not a finished production release. Core routing, persistence and security boundaries have a large automated test suite, and parts of the flow have been observed against a real OpenCode server and Zulip organization. Complete end-to-end acceptance by real people and official iOS/Android acceptance are **not** complete. Expect changes, and try it on a disposable project first.
 
 ---
@@ -82,7 +82,7 @@ Open a topic, pick an existing session you are allowed to use (or start a new on
 |---|---|---|
 | Original sessions | Authorized discovery, selection, binding and identity checks; automatic reconnect after an OpenCode restart when the same session can be proven | Observed against a real server; full computer/phone continuation acceptance pending |
 | Prompts and queue | Source rechecks, follow-up messages to a running reply, pause/resume, one-attempt dispatch, catch-up after a bridge restart | Bot-driven checks pass; real-human end-to-end acceptance pending |
-| Activity | Zulip's native typing indicator while the agent works; tool progress edited in place, with a repeated step counted instead of reposted and one ⚠️ `!stop` suggestion when it repeats 5 times; one ⏳ "still working" line when a running turn has shown nothing for 2 minutes, saying whether it waits on a tool or on the model; one 💡 suggestion to start a new conversation once a reply's context reaches 60,000 tokens | Development candidate; server and phone display acceptance pending |
+| Activity | Zulip's native typing indicator while the agent works; tool progress edited in place, with a repeated step counted instead of reposted and one ⚠️ `!stop` suggestion when it repeats 5 times; one ⏳ "still working" line when a running turn has shown nothing for 2 minutes, saying whether it waits on a tool or on the model; one 💡 suggestion to `!compact` (where the project allows it) or start a new conversation once a reply's context reaches 60,000 tokens | Development candidate; server and phone display acceptance pending |
 | Models and agents | OpenCode provider/model/variant menus and session-scoped selection | Catalog checks pass; full chat flow pending; agent switching is off by default |
 | Human decisions | Permission replies, the agent's questions, validated forms and cancellation | Local workflows and scoped server observations; mobile acceptance pending |
 | Files | `!files` / `!file` downloads of original bytes; automatic return of generated files and uploads into a session are opt-in per session | Preview; complete upload/download acceptance on phones pending |

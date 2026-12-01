@@ -2,7 +2,7 @@
 
 [English](OPERATIONS_SOP.md) · [安裝](INSTALL_zh-tw.md) · [升級](UPGRADE_zh-tw.md) · [測試](TESTING_zh-tw.md)
 
-說明如何在已有 OpenCode 的 Linux 主機上執行 jt-oz-bridge。路徑都是預設值：設定在 `/etc/jt-oz-bridge`，狀態在 `/var/lib/jt-oz-bridge/service`，版本在 `/opt/jt-oz-bridge/releases/<wheel-sha256>`。這是開發版（0.1.3），尚無正式發行；照這些步驟做，本身並不代表部署已可正式上線。
+說明如何在已有 OpenCode 的 Linux 主機上執行 jt-oz-bridge。路徑都是預設值：設定在 `/etc/jt-oz-bridge`，狀態在 `/var/lib/jt-oz-bridge/service`，版本在 `/opt/jt-oz-bridge/releases/<wheel-sha256>`。這是開發版（0.1.4），尚無正式發行；照這些步驟做，本身並不代表部署已可正式上線。
 
 ## 永遠適用的規則
 
@@ -20,7 +20,7 @@
 
 1. 建立服務帳號和僅擁有者可讀的狀態目錄。
 2. 建立版本目錄（見下一節步驟 2）。
-3. 由 `config.example.toml` 寫出 `/etc/jt-oz-bridge/config.toml`，再執行 `jt-oz-bridge --config <設定檔> validate`，它不會開任何連線。
+3. 寫出 `/etc/jt-oz-bridge/config.toml`，只放與預設值不同的設定（一開始只有 `[security] secret_key_ref`；`config.example.toml` 列出全部設定），再執行 `jt-oz-bridge --config <設定檔> validate`，它不會開任何連線。
 4. 用服務帳號執行一次 `generate-key`，金鑰另外備份。然後執行 `migrate`。
 5. 從 `ops/server/` 安裝 unit：`jt-oz-bridge.service`、`jt-oz-observer.service` 和輔助 socket。加上 drop-in 把 `ExecStart` 指向該版本。
 6. 至少納管一個專案（見下），再啟動服務。
@@ -230,7 +230,7 @@ journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_
 | `creation_held action=... kind=... code=...` | 從聊天開的新對話在連上前停下，話題維持「建立中」。`code` 指出哪個檢查沒過 | 本人在那個話題隨便打一句看狀態，再打 `!go`。同一個 code 再出現就保留 log 回報 |
 | `creation_restore_deferred action=... session=... kind=... code=...` | 啟動時，有一個從聊天開的對話無法重新連上（任何專案都適用，例如 OpenCode 外掛或權限設定改變後）。Bridge 仍會啟動，只有那個對話拒絕工作，並每 30 秒重新讀取（只用 GET）。這段時間在那裡送的訊息最多等 5 分鐘；還接不回就告知對方一次「沒有送出」 | 等 `creation_restore_recovered`。同一個 code 重複出現就保留 log 回報；`created_root_current_policy_changed` 或 `creation_policy_source_drifted_from_operator_approval` 表示 OpenCode 權限設定變了，需要操作者審查 |
 | `creation_restore_recovered action=...` | 那個對話已重新連上 | 不用動。確認回覆有恢復 |
-| `runtime_component_failed stage=worker component=... error_type=... code=...` | 有一個背景工作停了，所以 Bridge 結束，再由 systemd 重新啟動。`code` 是固定的原因代碼，沒有就是 `-`。`native-session-graphs` 讀 OpenCode 失敗，或讀到一半對話剛好有變動時，改為稍後重試，會記成 `work_deferred category=original_graph_native_unavailable` 或 `original_graph_changed_while_reading` | 同一個 component 和 code 重複出現，就保留 log 回報 |
+| `runtime_component_failed stage=worker component=... error_type=... code=...` | 有一個背景工作停了，所以 Bridge 結束，再由 systemd 重新啟動。`code` 是固定的原因代碼，沒有就是 `-`。`native-session-graphs` 讀 OpenCode 失敗，讀到一半對話剛好有變動，或讀取超過 5 秒時限時，改為稍後重試，會記成 `work_deferred category=original_graph_native_unavailable` 或 `original_graph_changed_while_reading` | 同一個 component 和 code 重複出現，就保留 log 回報 |
 | 大約每小時一次 `work_deferred category=original_graph_native_unavailable ... reason=upstream_rejected_request` | OpenCode 會在專案閒置約一小時後卸載它，重新載入後的第一次讀取（`/api/agent/build`）會被拒絕一次，Bridge 幾秒後再讀 | 不用動。只有在每分鐘都增加時才回報 |
 | `dispatch_outcome_uncertain operation=... steer=... kind=... code=...` | Bridge 無法確定 OpenCode 有沒有收到一則訊息（例如送到一半連線斷了）。`kind` 和 `code` 說明情況，不記錄內文。這則訊息不會自動重送 | 等後面確認結果的 `uncertain_prompt_*` 那行。重複出現就保留這行 |
 | `dispatch_steered`／`dispatch_steer_deferred code=...` | OpenCode 工作中送的訊息送進了進行中的回覆（`steered`），或插不進去、改等這一輪結束後自己開一個回覆（`deferred`；`code` 說明原因，例如這一輪剛結束是 `v2_native_steer_session_not_running`，送出防護在訊息任何 byte 送出前拒絕是 `v2_native_steer_transport_did_not_send`）。不記錄內文 | 不用動。若每則都是同一個 code 的 `deferred`，保留這些行回報 |
@@ -240,7 +240,7 @@ journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_
 | `zulip_release_not_qualified version=... feature_level=... qualified=V/L` | Zulip 伺服器跑的版本不是 Bridge 驗證過的，Bridge 拒絕處理 Zulip 工作並重啟，直到版本相符。驗證過的版本之後同一大版的維護版（例如驗證 11.1、實際 11.3）會自動接受：Zulip 在同一大版內維持 API，安全修正也這樣發布。新的大版（13.0）或開發版不會自動接受 | 同一大版內的 Zulip 更新可直接升級（先跑 `check_zulip_upgrade.py`）。跨大版升級前，先讓 Bridge 完成該版的驗證，否則把 Zulip 退回 |
 | 話題出現 ⏳「AI 還在處理中（已 N 分鐘）」 | 該話題的這一輪還在執行，且話題已 2 分鐘沒有新內容（只有「輸入中」很容易漏看）。每一輪最多一則，和其他訊息一樣送出；權限要求或選項按鈕等本人回覆時不發。這一輪中途 Bridge 重啟，只要那則仍是最新一則就不會再發。回覆或這一輪結束比它先到時，尚未送出的那則會取消不送（稽核事件 `still_working_notice_retired`）。這一行可能寫「正在等工具 X 跑完」（慢在工具，也就是 OpenCode 或它背後的 MCP 伺服器）或「模型正在思考或撰寫回覆」（慢在模型，可開新對話或用 `!model` 選較低的 variant），也可能寫模型服務暫時失敗、OpenCode 正在重試（原因如請求太多，來自模型服務），或 OpenCode 正在壓縮對話。journal 記 `still_working_notice_queued binding=... minutes=N waits_on=tool|retry|compaction|model|unknown` | 不用動。一直沒有回覆再照上面檢查 |
 | 話題出現 ⚠️「AI 好像在重複同一步（已 N 次）」 | 同一輪中模型連續 5 次說同樣的話、呼叫同樣的工具（該步驟的訊息會計數，例如 `🔧 search ×5`）。每一輪最多一則；與該步驟的計畫一起排入，Bridge 重啟不會再發（稽核事件 `transcript_repeat_hint_queued`）。這一輪的回覆、結果或下一則輸入先到時，尚未送出的那則會取消不送（狀態 `repeat_hint_superseded`，稽核事件 `transcript_repeat_hint_retired`）。Bridge 不會自己停止這一輪 | 由本人決定：`!stop`（或按鈕）停止這一輪，否則繼續執行。常常重複的模型可能不適合這個工作 |
-| 話題出現 💡「這個對話已經很長（約 N tokens）」 | 某則回覆所屬步驟讀入的內容達 60,000 tokens 以上，之後每一步都要重讀這麼多而變慢（從幾秒變成幾分鐘）。每個已連線話題只發一則，排在回覆之後（稽核事件 `transcript_long_context_hint_queued`），重啟不會再發。只有該 binding 的專案已開放開新對話時，才會提到在新話題送 `!new` | 由本人決定：開新對話會比較快。若要在還不能從聊天開新對話的專案使用，替該專案開放開新對話（`ops/server/certify_creation.py`） |
+| 話題出現 💡「這個對話已經很長（約 N tokens）」 | 某則回覆所屬步驟讀入的內容達 60,000 tokens 以上，之後每一步都要重讀這麼多而變慢（從幾秒變成幾分鐘）。每個已連線話題只發一則，排在回覆之後（稽核事件 `transcript_long_context_hint_queued`），重啟不會再發。Root 已開放 `session.compact` 時（見 `docs/SESSION_LIFECYCLE_zh-tw.md`）先建議 `!compact`；只有該 binding 的專案已開放開新對話時，才會提到在新話題送 `!new` | 由本人決定：壓縮仍是同一個對話，開新對話則從頭開始。沒提到 `!new` 時，可替該專案開放開新對話（`ops/server/certify_creation.py`） |
 | `restart_pause_released`／`restart_pause_kept_old binding=... after=unclear_work` | 重啟後，話題等一則不明訊息結清（每 30 秒檢查）。`released` 已送出保留的訊息；`kept_old` 已在話題提醒一次用 `!go` | 不用動 |
 | 話題 `Bridge 狀態` 有 ⚠️ 訊息 | Bridge 失敗且四分鐘內沒有自己恢復（每次停止只通知一次；像開機時那樣 systemd 下一次重試就好的失敗不通知）。「OpenCode 版本已變更」表示綁定的檔案不符；「外掛剛更新」表示核准過的觀察外掛檔案和核准的 sha256 不符；「設定或外掛變了」表示啟動檢查拒絕，訊息附原因代碼；「Zulip 已升級成這一版 Bridge 還沒確認過的版本」會寫出兩邊的版本 | 停止：看 journal。變更：執行 `check_native_upgrade.py`，不要靠重啟 OpenCode 來消除。設定或外掛：審閱變更（核准過的觀察外掛要全文重讀後再改 config 的 sha256）。Zulip：見[升級 Zulip](#升級-zulip)；完成 Bridge 驗證或把 Zulip 退回 |
 | 話題 `Bridge 狀態` 有 🔔 訊息 | 每日版本監看發現 Zulip 或 OpenCode 有新版本，每個版本只發一次，並寫明這一版 Bridge 接不接受 | Zulip 維護版：安排升級（[升級 Zulip](#升級-zulip)）。Zulip 大版或任何 OpenCode 新版：先驗證，不要就地升級 |

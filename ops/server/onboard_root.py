@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import hashlib
 import json
 import math
 import os
+import pwd
 import re
 import shutil
 import sqlite3
@@ -33,11 +35,10 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-NATIVE_UID = 1000
-BRIDGE_UID = 1001
+SERVICE_USER = "jtoz"
+NATIVE_UNIT = "opencode.service"
 PROBE_SECONDS = 280
 MINIMUM_FREE_BYTES = 8 * 1024**3
-BRIDGE_DB = "/var/lib/jt-oz-bridge/service/bridge.db"
 POLICY_OPERATIONS = (
     "form.cancel",
     "form.reply",
@@ -87,6 +88,34 @@ def identity(path: Path) -> list[int]:
         s.st_ctime_ns,
         s.st_nlink,
     ]
+
+
+@functools.cache
+def bridge_uid() -> int:
+    return pwd.getpwnam(SERVICE_USER).pw_uid
+
+
+@functools.cache
+def native_uid() -> int:
+    """The account OpenCode's unit runs as; its project directories belong to it."""
+    user = subprocess.run(
+        ["systemctl", "show", NATIVE_UNIT, "-p", "User", "--value"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    ).stdout.strip()
+    need(user and user != "root", "native_unit_user_required")
+    return pwd.getpwnam(user).pw_uid
+
+
+def bridge_database(settings: Any) -> Path:
+    """The SQLite file the bridge opens: [database] url, else bridge.db in state_dir."""
+    need(not settings.database.url_ref, "bridge_database_sqlite_required")
+    prefix = "sqlite+aiosqlite:///"
+    url = settings.database.url or f"{prefix}{settings.app.state_dir / 'bridge.db'}"
+    need(url.startswith(prefix), "bridge_database_sqlite_required")
+    return Path(url[len(prefix) :])
 
 
 def write_new(path: Path, raw: bytes, *, group: int = 0, mode: int = 0o640) -> None:
@@ -189,7 +218,7 @@ def cmd_prepare(spec: Spec) -> None:
     spec.work.mkdir(mode=0o700)
     spec.shared.mkdir(mode=0o750)
     os.chmod(spec.shared, 0o750)
-    os.chown(spec.shared, 0, BRIDGE_UID)
+    os.chown(spec.shared, 0, bridge_uid())
     from jt_oz_bridge.config import load_settings
 
     settings = load_settings(spec.config)
@@ -212,20 +241,20 @@ def cmd_prepare(spec: Spec) -> None:
 
     def mkdir(path: Path) -> None:
         path.mkdir(mode=0o700)
-        os.chown(path, NATIVE_UID, NATIVE_UID)
+        os.chown(path, native_uid(), native_uid())
         plan["dirs"].append(str(path))
         save()
 
     def put(path: Path, body: bytes) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as stream:
-            os.fchown(stream.fileno(), NATIVE_UID, NATIVE_UID)
+            os.fchown(stream.fileno(), native_uid(), native_uid())
             stream.write(body)
         plan["entries"].append({"path": str(path), "sha256": sha(body)})
 
     def link(path: Path, target: Path) -> None:
         os.symlink(target, path)
-        os.chown(path, NATIVE_UID, NATIVE_UID, follow_symlinks=False)
+        os.chown(path, native_uid(), native_uid(), follow_symlinks=False)
         plan["entries"].append({"path": str(path), "target": str(target)})
 
     def stage(directory: Path, name: str) -> Path:
@@ -301,7 +330,7 @@ def cmd_prepare(spec: Spec) -> None:
         entry["identity"] = identity(Path(entry["path"]))
     plan["complete"] = True
     save()
-    write_new(spec.shared / "fixtures.json", dumps(plan), group=BRIDGE_UID)
+    write_new(spec.shared / "fixtures.json", dumps(plan), group=bridge_uid())
     print(
         json.dumps({"prepared": True, "entries": len(plan["entries"]), "dirs": len(plan["dirs"])})
     )
@@ -352,7 +381,7 @@ def host_state() -> dict[str, Any]:
         [
             "systemctl",
             "show",
-            "opencode.service",
+            NATIVE_UNIT,
             "-p",
             "MainPID",
             "-p",
@@ -378,9 +407,9 @@ def host_state() -> dict[str, Any]:
     }
 
 
-def bridge_counts() -> dict[str, int]:
+def bridge_counts(database: Path) -> dict[str, int]:
     """Row counts of the Bridge's own database; the probe never connects to it."""
-    connection = sqlite3.connect(f"file:{BRIDGE_DB}?mode=ro", uri=True, timeout=5)
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
     try:
         names = [
             r[0] for r in connection.execute("select name from sqlite_master where type='table'")
@@ -393,12 +422,15 @@ def bridge_counts() -> dict[str, int]:
 def cmd_probe(spec: Spec) -> None:
     """Root wrapper: run the GET worker as the Bridge user and retain its output."""
     need(os.geteuid() == 0, "root_required")
+    from jt_oz_bridge.config import load_settings
+
+    database = bridge_database(load_settings(spec.config))
     before = host_state()
-    counts_before = bridge_counts()
+    counts_before = bridge_counts(database)
     unit = f"jt-oz-onboard-{spec.tag}-probe.service"
     script = spec.shared / "onboard_root.py"
     if not script.exists():
-        write_new(script, Path(__file__).read_bytes(), group=BRIDGE_UID)
+        write_new(script, Path(__file__).read_bytes(), group=bridge_uid())
     argv = [
         "systemd-run",
         "--unit",
@@ -408,8 +440,8 @@ def cmd_probe(spec: Spec) -> None:
         "--pipe",
         "--quiet",
         "--service-type=exec",
-        "--property=User=jtoz",
-        "--property=Group=jtoz",
+        f"--property=User={SERVICE_USER}",
+        f"--property=Group={SERVICE_USER}",
         "--property=MemoryMax=750M",
         "--property=MemorySwapMax=0",
         f"--property=RuntimeMaxSec={PROBE_SECONDS}",
@@ -427,10 +459,10 @@ def cmd_probe(spec: Spec) -> None:
         str(spec.shared / "spec.json"),
     ]
     if not (spec.shared / "spec.json").exists():
-        write_new(spec.shared / "spec.json", spec.spec_path.read_bytes(), group=BRIDGE_UID)
+        write_new(spec.shared / "spec.json", spec.spec_path.read_bytes(), group=bridge_uid())
     done = subprocess.run(argv, capture_output=True, timeout=PROBE_SECONDS + 30, check=False)
     after = host_state()
-    counts_after = bridge_counts()
+    counts_after = bridge_counts(database)
     write_new(spec.work / "probe.stdout", done.stdout, mode=0o600)
     write_new(spec.work / "probe.stderr", done.stderr, mode=0o600)
     write_new(
@@ -1129,7 +1161,7 @@ async def worker_main(spec: Spec) -> dict[str, Any]:
 
 
 def cmd_worker(spec: Spec) -> None:
-    need(os.getuid() == BRIDGE_UID, "bridge_uid_required")
+    need(os.getuid() == bridge_uid(), "bridge_uid_required")
 
     async def bounded() -> dict[str, Any]:
         async with asyncio.timeout(PROBE_SECONDS - 20):
@@ -1159,7 +1191,7 @@ def cmd_directory(spec: Spec) -> None:
         upstream_session_id=spec.session_id,
     )
     s = spec.directory.lstat()
-    need(stat.S_ISDIR(s.st_mode) and s.st_uid == NATIVE_UID, "project_directory_owner")
+    need(stat.S_ISDIR(s.st_mode) and s.st_uid == native_uid(), "project_directory_owner")
     root = {
         "device": s.st_dev,
         "directory": str(spec.directory),
@@ -1174,7 +1206,7 @@ def cmd_directory(spec: Spec) -> None:
     pin = json.loads(enrollment.directory_scope.read())
     candidate = {**pin, "config_sha256": sha(helper_raw), "roots": helper["roots"]}
     write_new(spec.work / "helper-config.json", helper_raw, mode=0o600)
-    write_new(spec.shared / "directory.json", dumps(candidate), group=BRIDGE_UID)
+    write_new(spec.shared / "directory.json", dumps(candidate), group=bridge_uid())
     print(json.dumps({"config_sha256": sha(helper_raw), "roots": len(helper["roots"])}))
 
 
@@ -1217,14 +1249,14 @@ def cmd_seal(spec: Spec) -> None:
     target = spec.target
     target.mkdir(mode=0o750)
     os.chmod(target, 0o750)
-    os.chown(target, 0, BRIDGE_UID)
+    os.chown(target, 0, bridge_uid())
     tool_sha = sha(Path(__file__).read_bytes())
     pin_directory = {"path": str(target / "directory.json"), "sha256": sha(directory_raw)}
-    write_new(target / "directory.json", directory_raw, group=BRIDGE_UID)
+    write_new(target / "directory.json", directory_raw, group=bridge_uid())
     anchor = next(b for b in manifest["backends"] if b["protocol_scope"] == "backend")
     contract = anchor["schema_file"]["sha256"]
     policy_raw = dumps(observed["new_policy"])
-    write_new(target / "policy.json", policy_raw, group=BRIDGE_UID)
+    write_new(target / "policy.json", policy_raw, group=bridge_uid())
     new_policy = NativePolicyEnrollment.model_validate_json(policy_raw)
     new_ref = new_policy.reference
     catalogs: dict[str, dict[str, str]] = {}
@@ -1275,7 +1307,7 @@ def cmd_seal(spec: Spec) -> None:
         }
         raw = dumps(doc)
         name = f"catalog-{session_id}.json"
-        write_new(target / name, raw, group=BRIDGE_UID)
+        write_new(target / name, raw, group=bridge_uid())
         catalog_qualification(
             raw,
             reference=ref,
@@ -1308,7 +1340,7 @@ def cmd_seal(spec: Spec) -> None:
         "formal_acceptance": False,
     }
     file_raw = dumps(file_doc)
-    write_new(target / "file_read.json", file_raw, group=BRIDGE_UID)
+    write_new(target / "file_read.json", file_raw, group=bridge_uid())
     native_file_qualification(
         file_raw,
         reference=new_ref,
@@ -1336,7 +1368,7 @@ def cmd_seal(spec: Spec) -> None:
         ],
     )
     manifest_out = dumps(merged)
-    write_new(target / "runtime.json", manifest_out, group=BRIDGE_UID)
+    write_new(target / "runtime.json", manifest_out, group=bridge_uid())
     config_out = merge_config(
         spec.config.read_text(),
         project_id=spec.project_id,
@@ -1346,10 +1378,10 @@ def cmd_seal(spec: Spec) -> None:
         enrollment_file=str(target / "runtime.json"),
         locale=spec.locale,
     )
-    write_new(target / "config.toml", config_out.encode(), group=BRIDGE_UID)
+    write_new(target / "config.toml", config_out.encode(), group=bridge_uid())
     observer = json.loads(spec.observer.read_bytes())
     observer["runtime_enrollment_sha256"] = sha(manifest_out)
-    write_new(target / "local-observer.json", dumps(observer), group=BRIDGE_UID)
+    write_new(target / "local-observer.json", dumps(observer), group=bridge_uid())
     print(
         json.dumps(
             {

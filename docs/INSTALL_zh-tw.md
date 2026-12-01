@@ -2,34 +2,32 @@
 
 [English](INSTALL.md) · 繁體中文 · [日本語](INSTALL_ja.md) · [升級](UPGRADE_zh-tw.md) · [移除](UNINSTALL_zh-tw.md) · [總覽](../README_zh-tw.md)
 
-本指南說明如何在已執行 OpenCode 的 Linux 主機上，把橋接安裝成 systemd 服務；可從網路安裝，也可用離線（隔離網路）套件包安裝。jt-oz-bridge `0.1.3` 是**開發預覽版**：完整的真人與手機驗收尚未完成，請先用拋棄式的 OpenCode 專案開始。
+本指南說明如何在已執行 OpenCode 的 Linux 主機上，把橋接安裝成 systemd 服務；可從網路安裝，也可用離線（隔離網路）套件包安裝。jt-oz-bridge `0.1.4` 是**開發預覽版**：完整的真人與手機驗收尚未完成，請先用拋棄式的 OpenCode 專案開始。
 
 橋接永遠不會安裝、啟動、重啟或升級 OpenCode，永遠不讀 OpenCode 的資料庫，也不會為了繞過問題而建立或複製 session。安裝過程中也請維持這些原則。
 
 ## 快速安裝
 
-每個版本都附有安裝包 `jt-oz-bridge-<version>.tar.gz`，裡面有 wheel、它的 SBOM、鎖定雜湊的 `requirements.txt`、設定範例、systemd units 和 `install.py`。在主機上執行：
+在已執行 OpenCode 的主機上做三步。
+
+**1. 安裝。** 每個版本都附有安裝包 `jt-oz-bridge-<version>.tar.gz`，裡面有 wheel、它的 SBOM、鎖定雜湊的相依套件、systemd units 和 `install.py`：
 
 ```sh
-VERSION=0.1.3
+VERSION=0.1.4
 BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
 curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
 tar -xzf jt-oz-bridge-$VERSION.tar.gz && cd jt-oz-bridge-$VERSION
-sudo ./install.py --plan    # 列出會做的事，不做任何變更
 sudo ./install.py
 ```
 
-`install.py` 先用安裝包自己的 `SHA256SUMS` 核對每個檔案，再完成下方第 3 到第 10 節：
+`install.py` 先用安裝包的 `SHA256SUMS` 核對每個檔案，再建立 `jtoz` 帳號、版本 venv、一份簡短的設定、加密金鑰與資料庫，然後啟動服務（即下方第 3 到第 10 節）。`sudo ./install.py --plan` 列出同樣的步驟，不做任何變更。已存在的設定、金鑰與 unit 檔都會保留；它和橋接一樣，永遠不碰 OpenCode。它提醒時請備份 `/etc/jt-oz-bridge/secrets/master.key`。
 
-- 建立 `jtoz` 帳號與目錄。
-- 找一個不在 `/root`、`/home` 下的 CPython 3.13；找不到而 `PATH` 上有 `uv` 時，用 `uv` 安裝一個。
-- 建立版本 venv、安裝鎖定雜湊的相依套件，並核對 SBOM。
-- 從範例寫出 `/etc/jt-oz-bridge/config.toml`，所有整合都先關閉。
-- 建立加密金鑰與資料庫。
-- 安裝 unit 和指定版本的 drop-in，啟動服務，等到 `/readyz` 回報就緒。
+**2. 連接 Zulip。** 先在 Zulip 建立沒有管理員權限的 generic bot，以及一個只有 bot 和可使用者的私人頻道。安裝程式問「Connect Zulip now?」時按 Enter，或之後再執行 `sudo /opt/jt-oz-bridge/install.py zulip`。它會詢問 Zulip 網址、bot 的 email、頻道名稱與 bot 的 API 金鑰，只用 GET 請求檢查，並自己把頻道與使用者 ID 寫進設定（[詳細說明](#zulip)）。
 
-已存在的設定、金鑰與 unit 檔都會保留。它和橋接一樣，永遠不碰 OpenCode。它提醒時請備份 `/etc/jt-oz-bridge/secrets/master.key`，接著做[連接 Zulip 與 OpenCode](#11-連接-zulip-與-opencode)。其中 OpenCode 的部分，新主機還無法用現有工具完成。
+**3. 連接 OpenCode。** 新主機還無法用現有工具完成，見 [OpenCode](#opencode)。
+
+這些步驟都不必手動編輯設定檔。`install.py` 寫出的設定只有金鑰檔的位置，其他設定都用預設值。安裝包裡的 `config.example.toml` 列出所有設定，要改哪一項才加那一行。
 
 **離線安裝。** 在一台架構相同、可連網的機器上解開安裝包，執行 `./install.py download --with-python --with-uv`。它會加入相依套件的 wheel、CPython 3.13 與 `uv`，並重寫 `SHA256SUMS`。把整個目錄帶到主機上執行 `sudo ./install.py`，不需要網路。
 
@@ -193,7 +191,7 @@ PY=$(echo /opt/jt-oz-bridge/python/cpython-3.13.*/bin/python3.13)
 ```sh
 cd /path/to/jt-oz-bridge-<version>
 sha256sum -c SHA256SUMS
-VERSION=0.1.3
+VERSION=0.1.4
 WHEEL=jt_oz_bridge-$VERSION-py3-none-any.whl
 SHA=$(sha256sum "$WHEEL" | cut -d' ' -f1)
 R=/opt/jt-oz-bridge/releases/$SHA
@@ -260,24 +258,17 @@ rm -f "$F"
 
 ## 8. 設定
 
-把原始碼封存檔解到暫存位置，從範例設定開始：
+把原始碼封存檔解到暫存位置，第 9 節要從裡面取 units：
 
 ```sh
 tar -xzf jt-oz-bridge-src.tar.gz            # creates ./jt-oz-bridge-src/
-install -o root -g jtoz -m 640 jt-oz-bridge-src/config.example.toml /etc/jt-oz-bridge/config.toml
 ```
 
-第一次啟動時，只修改金鑰參照，所有整合都保持停用：
+`jt-oz-bridge-src/config.example.toml` 列出每項設定與預設值。以 `root:jtoz` 640 寫出 `/etc/jt-oz-bridge/config.toml`，只放要改的行。
+
+第一次啟動時只需要金鑰參照。其他設定、所有整合（關閉）與資料庫（`/var/lib/jt-oz-bridge` 裡的 `bridge.db`）都用預設值，所以檔案只要這樣；`install.py` 寫的也一樣：
 
 ```toml
-[app]
-state_dir = "/var/lib/jt-oz-bridge"
-bind_host = "127.0.0.1"
-bind_port = 8765
-
-[database]
-url = "sqlite+aiosqlite:////var/lib/jt-oz-bridge/bridge.db"
-
 [security]
 secret_key_ref = "file:/etc/jt-oz-bridge/secrets/master.key"
 ```
@@ -334,14 +325,13 @@ journalctl -u jt-oz-bridge --since -5min -p warning --no-pager
 
 1. 在 Zulip 建立 **generic bot**（個人設定 → Bots → 新增 bot），不要給它管理員權限。
 2. 建立保護歷史記錄的**私人**頻道。只加入 bot 和可以使用該頻道所屬專案的人；頻道成員都能讀到其中所有話題。
-3. 用一個指令連接：
+3. 用一個指令連接（安裝程式結束時會問要不要直接做）：
 
    ```sh
-   sudo /opt/jt-oz-bridge/install.py zulip --url https://chat.example.com \
-     --bot-email oz-bridge-bot@chat.example.com --channel jt-oz-bridge
+   sudo /opt/jt-oz-bridge/install.py zulip
    ```
 
-   它會詢問 bot 的 API 金鑰（輸入時不顯示），存到 `/etc/jt-oz-bridge/secrets/zulip-api-key`（`jtoz`，600）。它只用 GET 請求確認：這個帳號是沒有管理員權限的 bot，頻道是私人頻道且 bot 在裡面。接著列出頻道裡的人，等已安裝的版本驗證通過後，把他們的使用者 ID 與頻道 ID 寫進 `[[zulip_realms]]`。原本的檔案會留成 `config.toml.<時間>`。
+   它會詢問 Zulip 網址、bot 的 email 與頻道（預設 `jt-oz-bridge`）；寫腳本時也可用 `--url`、`--bot-email`、`--channel` 直接給。它會詢問 bot 的 API 金鑰（輸入時不顯示），存到 `/etc/jt-oz-bridge/secrets/zulip-api-key`（`jtoz`，600）。它只用 GET 請求確認：這個帳號是沒有管理員權限的 bot，頻道是私人頻道且 bot 在裡面。接著列出頻道裡的人，等已安裝的版本驗證通過後，把他們的使用者 ID 與頻道 ID 寫進 `[[zulip_realms]]`（檔案裡沒有這個表就加上）。原本的檔案會留成 `config.toml.<時間>`。
 
    - `--plan` 只顯示同樣的內容，不做任何變更。
    - 有多個頻道就重複 `--channel`；頻道成員變動後再執行一次即可。

@@ -2376,6 +2376,7 @@ async def test_graph_worker_reads_again_after_a_failed_native_get(db):
         ("conflict", "original_session_registration_proof_expired"),
         ("conflict", "original_graph_update_publication_head_changed"),
         ("denied", "original_session_graph_maintenance_authority_changed"),
+        ("deadline", "original_graph_update_preparation_deadline_expired"),
     ],
 )
 async def test_graph_worker_reads_again_when_the_session_moved_mid_read(db, kind, code):
@@ -2385,7 +2386,13 @@ async def test_graph_worker_reads_again_when_the_session_moved_mid_read(db, kind
     from tests.contract.test_leaf_resources import finish
 
     pipeline, factory, state, writes, anchor, native, client = await original_graph_pipeline(db)
-    error = {"contract": ContractError, "conflict": Conflict, "denied": AccessDenied}[kind]
+    error = {
+        "contract": ContractError,
+        "conflict": Conflict,
+        "denied": AccessDenied,
+        # The preparation's own 5-second limit firing, not a lookalike Conflict.
+        "deadline": lambda _code: TimeoutError(),
+    }[kind]
     try:
         await pipeline.restore_adopted()
         original, observed, calls = factory.observer.observe, [], 0

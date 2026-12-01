@@ -337,6 +337,9 @@ class V2ProjectPolicyGuard:
     def _operation_enrolled(
         self, ref: SessionRef, enrolled: NativePolicyEnrollment, op: str
     ) -> bool:
+        if op == "session.compact" and op not in enrolled.operations:
+            # Per project from the runtime manifest; old policy files stay unchanged.
+            return ref.project_id in getattr(self.proofs.feed, "compaction_projects", ())
         if op != "agent.switch":
             return op in enrolled.operations
         # Exact per-Root qualification; old policy files stay valid and unchanged.

@@ -7,7 +7,7 @@
 <p align="center"><strong>在聊天軟體裡和你的 AI 程式開發 Agent 對話。<br>OpenCode × Zulip，全部地端，自有建置。</strong></p>
 
 <p align="center">
-  <img src="docs/assets/status-preview.svg" alt="開發預覽：0.1.3" height="24">
+  <img src="docs/assets/status-preview.svg" alt="開發預覽：0.1.4" height="24">
   <img src="docs/assets/runtime-python.svg" alt="Python 3.13" height="24">
   <a href="LICENSE"><img src="docs/assets/license-gpl3.svg" alt="GPL-3.0" height="24"></a>
   <img src="docs/assets/deployment-self-hosted.svg" alt="自架部署" height="24">
@@ -21,7 +21,7 @@ Zulip、橋接服務、OpenCode 與模型伺服器都可以部署在自有設備
 
 [為什麼](#為什麼使用-jt-oz-bridge) · [系統架構](#系統如何配合) · [指令](#聊天指令) · [安裝](#安裝升級與移除) · [資安](#資安模型) · [開發](#開發環境快速開始) · [測試](#測試與發布閘門) · [文件](#文件索引) · [授權](#授權)
 
-> **狀態：開發預覽版 `0.1.3`。**  
+> **狀態：開發預覽版 `0.1.4`。**  
 > 這不是已完成的正式版本。核心路由、資料保存與資安邊界已有大量自動化測試，部分流程也已在真實的 OpenCode 伺服器與 Zulip 組織上實測。完整的真人端到端驗收與官方 iOS／Android 驗收**尚未**完成。功能仍會調整，請先在拋棄式專案上試用。
 
 ---
@@ -82,7 +82,7 @@ OpenCode 維持私有。啟動、停止或升級橋接，都不會啟動、重�
 |---|---|---|
 | 原始 session | 授權探索、選擇、綁定與身分檢查；OpenCode 重啟後，能證明是同一個 session 時自動接回 | 已在真實伺服器實測；完整電腦／手機接續驗收待完成 |
 | 訊息與佇列 | 來源重驗、執行中追加訊息、暫停／恢復、單次派送、橋接重啟後補送 | Bot 驅動的檢查已通過；真人端到端驗收待完成 |
-| 執行狀態 | Agent 工作時顯示 Zulip 原生「輸入中」；工具進度原地更新，重複的步驟改為計數不重貼，連續 5 次時提示一次可用 `!stop`；執行中的一輪 2 分鐘沒有新內容時補一則 ⏳「還在處理中」，並說明是在等工具還是模型；回覆讀入的內容達 6 萬 tokens 時提示一次 💡 開新對話 | 開發候選；伺服器與手機顯示驗收待完成 |
+| 執行狀態 | Agent 工作時顯示 Zulip 原生「輸入中」；工具進度原地更新，重複的步驟改為計數不重貼，連續 5 次時提示一次可用 `!stop`；執行中的一輪 2 分鐘沒有新內容時補一則 ⏳「還在處理中」，並說明是在等工具還是模型；回覆讀入的內容達 6 萬 tokens 時提示一次 💡 `!compact` 壓縮（專案有開放時）或開新對話 | 開發候選；伺服器與手機顯示驗收待完成 |
 | 模型與 Agent | OpenCode provider／模型／variant 選單與 session 範圍設定 | catalog 檢查已通過；聊天全流程待驗收；Agent 切換預設關閉 |
 | 人工決定 | 權限回覆、AI 提問、表單驗證與取消 | 本機流程與局部伺服器實測；手機驗收待完成 |
 | 檔案 | `!files`／`!file` 下載原始 bytes；產出檔自動回傳與上傳到 session 需逐一 session 開啟 | 預覽；手機上完整上傳／下載驗收待完成 |

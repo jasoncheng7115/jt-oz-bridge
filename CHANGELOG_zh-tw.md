@@ -4,6 +4,16 @@
 
 版本號遵循 [語意化版本](https://semver.org/lang/zh-TW/)。1.0.0 之前，次版本可能變更設定或行為；說明會寫出如何升級。
 
+## 0.1.4
+
+- 從話題選單（或不帶標題的 `!new`）開的新對話，會用話題名稱當標題；回覆和之後的選單都顯示這個名稱，不再顯示 `ses_jtoz_…` 這類編號。仍沒有標題的對話顯示「未命名」。
+- 安裝要做的事更少了。全新安裝只寫出幾行的設定（只有金鑰檔的位置），不再複製 172 行的範例；其他設定都用預設值，`config.example.toml` 仍列出全部設定。在終端機上安裝時，最後會問要不要直接連接 Zulip。
+- `sudo /opt/jt-oz-bridge/install.py zulip` 沒給 `--url`、`--bot-email`、`--channel` 時，會詢問 Zulip 網址、bot 的 email 與頻道（預設 `jt-oz-bridge`）；設定裡沒有 `[[zulip_realms]]` 表時會自己加上。
+- `ops/server/onboard_root.py` 改為查詢服務帳號（OpenCode unit 執行的帳號與 `jtoz`）和橋接資料庫的位置，不再假設固定的使用者 ID 與路徑。
+- `!compact` 可以按專案開放：在 runtime manifest 新增的 `compaction_projects` 指定專案，並附上在拋棄式對話實際壓縮一次的封存觀察結果。之後該專案的每個 Root（包含從聊天開的對話）都能從聊天壓縮（先預覽，再回 `!ok`），既有的權限檔與對話都不受影響。
+- 對話太長的 💡 提示，在可從聊天壓縮的對話會先建議 `!compact`（再回 `!ok`），開新對話改為另一個選項。
+- 讀取對話的 session 樹超過 5 秒時限時，橋接會稍後再讀，不再整個結束、由 systemd 重新啟動。
+
 ## 0.1.3
 
 - 一個指令就能安裝或升級橋接。每個版本都附安裝包 `jt-oz-bridge-<version>.tar.gz`，在裡面執行 `sudo ./install.py` 就完成全新安裝：服務帳號、目錄、Python、鎖定雜湊的 venv 與 SBOM 核對、所有整合先關閉的設定、金鑰、資料庫與 unit，一直到 `/readyz` 就緒。已安裝的橋接執行同一個指令就是升級：等還在送往 Zulip 的訊息送完、備份、遷移、切換並觀察服務；schema 改變之前任何一步失敗，都會自動切回原本的版本。`--plan` 列出會做的事，`stage` 把版本先裝在執行中版本旁邊，`rollback` 撤銷上一次升級，`download` 讓安裝包可以離線使用。它永遠不碰 OpenCode 或既有的 unit 檔。

@@ -42,7 +42,7 @@ A message that cannot be sent as written (for example, it was edited or can no l
 | Command | What it does |
 | --- | --- |
 | `!go`, `!go keyword` | Picks an existing conversation in a topic that is not connected yet |
-| `!new` | Starts a new conversation; choose a project, optionally add a title |
+| `!new` | Starts a new conversation; choose a project, optionally add a title (without one, the topic name is the title) |
 | `!disconnect` | Disconnects this topic; the conversation stays in OpenCode |
 | `!model` | Changes the model |
 | `!agent` | Changes the Agent |

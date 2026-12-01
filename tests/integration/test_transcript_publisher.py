@@ -944,18 +944,44 @@ async def test_a_long_conversation_gets_one_notice_after_the_reply_for_good(db, 
 @pytest.mark.parametrize(
     ("locale", "words"),
     [
-        ("en", "can't start new conversations from chat yet; an administrator"),
-        ("zh-TW", "這個專案還不能從聊天開新對話，需要管理員先開放。"),
+        ("en", "can't compact or start conversations from chat yet; an administrator"),
+        ("zh-TW", "這個專案還不能從聊天壓縮或開新對話，需要管理員先開放。"),
     ],
 )
 async def test_a_project_that_cannot_create_from_chat_is_told_so_without_a_command(
     db, locale, words
 ):
     t = await Turn().initialize(db, locale=locale)
+    t.publisher.compacts_here = lambda _binding: False
     await t.add(entry("in1", "Hello"), finished("r1", "Hi", context=60000))
     (notice,) = await notices(db)
     text = html.unescape(notice.payload["content"])
     assert words in text and "!new" not in text and "!" not in text.split("💡")[1]
+
+
+@pytest.mark.parametrize("creates", [True, False])
+@pytest.mark.parametrize(
+    ("locale", "compact", "new"),
+    [
+        ("en", "send `!compact` and then `!ok`", "send `!new` and pick project project."),
+        ("zh-TW", "送 `!compact` 再回 `!ok`", "開一個新話題送 `!new`，選專案 project。"),
+    ],
+)
+async def test_a_conversation_that_can_be_compacted_is_told_that_first(
+    db, locale, compact, new, creates
+):
+    t = await Turn().initialize(db, locale=locale)
+    t.publisher.compacts_here = lambda binding: binding.project_id == "project"
+    t.publisher.creates_here = lambda _binding: creates
+    actions = len(await rows(db, Action))
+    await t.add(entry("in1", "Summarize the logs"), finished("r1", "Here it is", context=115000))
+    (notice,) = await notices(db)
+    text = html.unescape(notice.payload["content"])
+    assert compact in text and (new in text) is creates
+    if creates:
+        assert text.index(compact) < text.index(new)
+    # Only a suggestion: Bridge compacts nothing; `!compact` still asks for `!ok`.
+    assert len(await rows(db, Action)) == actions
 
 
 def test_long_context_sizes_read_naturally_in_each_language():
@@ -990,6 +1016,28 @@ def test_runtime_names_new_only_for_a_project_enrolled_for_creation():
         runtime, SimpleNamespace(**{**vars(binding), "backend_identity": "elsewhere"})
     )
     assert not ConsumerPipeline.creates_here(SimpleNamespace(creation=None), binding)
+
+
+def test_runtime_names_compact_only_where_the_topic_can_compact():
+    from types import SimpleNamespace
+
+    from jt_oz_bridge.services.consumer_runtime import ConsumerPipeline
+
+    binding = SimpleNamespace(project_id="project")
+    asked = []
+
+    def available(seen, command):
+        asked.append((seen, command))
+        return seen.project_id == "project"
+
+    runtime = SimpleNamespace(
+        router=SimpleNamespace(lifecycle_controls=SimpleNamespace(available=available))
+    )
+    assert ConsumerPipeline.compacts_here(runtime, binding)
+    assert not ConsumerPipeline.compacts_here(runtime, SimpleNamespace(project_id="other"))
+    assert asked[0] == (binding, "compact")
+    unwired = SimpleNamespace(router=SimpleNamespace(lifecycle_controls=None))
+    assert not ConsumerPipeline.compacts_here(unwired, binding)
 
 
 async def test_steps_before_the_message_is_sent_wait_then_become_one_edit(db):

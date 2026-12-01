@@ -234,6 +234,9 @@ class TranscriptPublisher:
         # Whether `!new` in another topic can start a conversation in this binding's
         # project; the long-context notice names it only then.
         self.creates_here: Callable[[Binding], bool] | None = None
+        # Whether `!compact` works in this binding's topic; the long-context notice
+        # suggests it first then.
+        self.compacts_here: Callable[[Binding], bool] | None = None
         # Whether `!diff` works in this binding's topic; a reply's changed files
         # name it only then.
         self.diff_here: Callable[[Binding], bool] | None = None
@@ -985,21 +988,24 @@ class TranscriptPublisher:
         tokens: int,
         locale: Locale,
     ) -> None:
-        """One notice, after the reply, that a new conversation would be faster.
+        """One notice, after the reply, that compacting or a new conversation would be faster.
 
-        It only says how; Bridge never starts a conversation or tells OpenCode
-        anything. `!new` works in a topic not yet connected, so it gets no button
-        here; a project that cannot create from chat is told so instead.
+        It only says how; Bridge never compacts, starts a conversation or tells
+        OpenCode anything. `!compact` still asks for `!ok`. `!new` works in a topic
+        not yet connected, so it gets no button here; a project that can do neither
+        from chat is told so instead.
         """
-        how = (
-            self.tr.render(
-                "transcript.long_context_new",
-                locale,
-                project=literal(redact_json(binding.project_id).value[:180]),
-            )
-            if self.creates_here is not None and self.creates_here(binding)
-            else self.tr.render("transcript.long_context_no_new", locale)
-        )
+        compacts = self.compacts_here is not None and self.compacts_here(binding)
+        creates = self.creates_here is not None and self.creates_here(binding)
+        project = literal(redact_json(binding.project_id).value[:180])
+        if compacts and creates:
+            how = self.tr.render("transcript.long_context_compact_or_new", locale, project=project)
+        elif compacts:
+            how = self.tr.render("transcript.long_context_compact", locale)
+        elif creates:
+            how = self.tr.render("transcript.long_context_new", locale, project=project)
+        else:
+            how = self.tr.render("transcript.long_context_neither", locale)
         text = self.tr.render(
             "transcript.long_context", locale, size=context_size(tokens, locale), how=how
         )

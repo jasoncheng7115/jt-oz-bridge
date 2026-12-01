@@ -409,6 +409,61 @@ class AdoptionQualification(ControlModel):
     lineage: RootFile | None = None
 
 
+class CompactionQualification(ControlModel):
+    """`!compact` for every Root of one project, from a sealed installed observation.
+
+    Old policy files, verified_operations, adoption protocols and creation
+    templates stay unchanged, so existing created and tree Roots keep restoring.
+    """
+
+    project_id: str = Field(min_length=1, max_length=255)
+    evidence: RootFile
+
+
+class CompactionObservation(ControlModel):
+    """The operator's one observed compaction of a disposable session."""
+
+    model_config = ControlModel.model_config | {"extra": "allow"}
+
+    format: Literal["native-compaction-observation-v1"]
+    operation: Literal["session.compact"]
+    backend_id: str = Field(min_length=1, max_length=255)
+    backend_identity: str = Field(min_length=1, max_length=255)
+    contract_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    request: dict[str, Any]
+    acknowledgement: dict[str, Any]
+    after: dict[str, Any]
+
+
+def compaction_scope(enrollment: "RuntimeEnrollment") -> dict[str, frozenset[str]]:
+    """Projects whose Roots may compact, by backend; each needs its backend's observation."""
+    scope: dict[str, set[str]] = {}
+    for item in enrollment.compaction_projects:
+        ref = next(
+            b.reference for b in enrollment.backends if b.reference.project_id == item.project_id
+        )
+        seen = CompactionObservation.model_validate(strict_loads(item.evidence.read()))
+        if (
+            seen.backend_id != ref.backend_id
+            or seen.backend_identity != ref.backend_identity
+            or seen.contract_sha256 != INSTALLED_SCHEMA
+            or seen.request
+            != {
+                "method": "POST",
+                "path": "/api/session/{sessionID}/compact",
+                "body": {"delivery": "queue"},
+            }
+            or seen.acknowledgement.get("type") != "compaction"
+            or seen.acknowledgement.get("delivery") != "queue"
+            or seen.acknowledgement.get("same_session") is not True
+            or not isinstance(seen.after.get("compaction"), dict)
+            or seen.after["compaction"].get("status") != "completed"
+        ):
+            raise ValueError("runtime_compaction_observation_does_not_match_backend")
+        scope.setdefault(ref.backend_id, set()).add(item.project_id)
+    return {backend: frozenset(projects) for backend, projects in scope.items()}
+
+
 class LineageRPCRecord(ControlModel):
     operation: str = Field(min_length=1, max_length=255)
     method: Literal["GET"]
@@ -565,6 +620,7 @@ class RuntimeEnrollment(ControlModel):
     directory_socket: Path | None = None
     creation_projects: tuple[CreationQualification, ...] = Field(default=(), max_length=20)
     adoption_projects: tuple[AdoptionQualification, ...] = Field(default=(), max_length=20)
+    compaction_projects: tuple[CompactionQualification, ...] = Field(default=(), max_length=20)
     generated_roots: tuple[SessionRef, ...] | None = Field(default=None, max_length=20)
     workspace_roots: tuple[SessionRef, ...] | None = Field(default=None, max_length=20)
 
@@ -573,6 +629,8 @@ class RuntimeEnrollment(ControlModel):
         value: dict[str, Any] = handler(self)
         if "workspace_roots" not in self.model_fields_set:
             value.pop("workspace_roots", None)
+        if "compaction_projects" not in self.model_fields_set:
+            value.pop("compaction_projects", None)
         if (
             self.format != "qualified-consumer-runtime-v7"
             and "generated_roots" not in self.model_fields_set
@@ -658,6 +716,11 @@ class RuntimeEnrollment(ControlModel):
             raise ValueError("runtime_git_review_requires_explicit_v5_physical_enrollment")
         self.generated_references()
         self.workspace_references()
+        compaction_ids = [c.project_id for c in self.compaction_projects]
+        if len(set(compaction_ids)) != len(compaction_ids) or not set(compaction_ids) <= {
+            b.reference.project_id for b in self.backends
+        }:
+            raise ValueError("runtime_compaction_project_must_be_unique_and_enrolled")
         creation_ids = [c.anchor.project_id for c in self.creation_projects]
         if len(set(creation_ids)) != len(creation_ids):
             raise ValueError("runtime_creation_project_must_have_one_explicit_anchor")
@@ -1239,6 +1302,7 @@ def read_enrollment(settings: Settings) -> tuple[RuntimeEnrollment, str]:
     value = RuntimeEnrollment.model_validate(strict_loads(raw))
     creation_settings(settings, value)
     adoption_pins(value)
+    compaction_scope(value)
     if settings.runtime.generated_returns_enabled and value.format not in {
         "qualified-consumer-runtime-v6",
         "qualified-consumer-runtime-v7",
@@ -2156,6 +2220,7 @@ def build_pipeline(
     feeds: list[V2PublicFeed] = []
     instruction_clients: dict[str, V2SessionInstructions] = {}
     groups: dict[str, list[NativeQualification]] = {}
+    compacting = compaction_scope(enrollment)
     for qualification in enrollment.backends:
         groups.setdefault(qualification.reference.backend_id, []).append(qualification)
     for backend_id, qualifications in groups.items():
@@ -2174,7 +2239,11 @@ def build_pipeline(
                 profile.sha256,
                 first.reference.backend_identity,
                 owner_enrollment.version,
-                first.verified_operations,
+                # Only the transport learns compaction; the pinned qualification and
+                # every protocol hashed from it stay as they were.
+                first.verified_operations | {"session.compact"}
+                if compacting.get(backend_id)
+                else first.verified_operations,
             ),
         )
         references = tuple(q.reference for q in qualifications)
@@ -2185,6 +2254,7 @@ def build_pipeline(
             receipts=LiveEventJournal(db, fence),
             capture_text=settings.runtime.native_drafts_enabled,
         )
+        feed.compaction_projects = compacting.get(backend_id, frozenset())
         feeds.append(feed)
 
         async def original_identity(current_feed: V2PublicFeed = feed) -> bool:

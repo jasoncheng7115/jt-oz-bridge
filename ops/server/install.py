@@ -7,21 +7,23 @@ Run as root inside the unpacked bundle (``jt-oz-bridge-<version>.tar.gz`` from a
     sudo ./install.py --plan       # say what it would do, change nothing
     sudo ./install.py stage        # only install the release beside the running one
     sudo /opt/jt-oz-bridge/install.py rollback   # back to the release before the last upgrade
-    sudo /opt/jt-oz-bridge/install.py zulip --url https://chat.example.com \\
-        --bot-email bot@chat.example.com --channel jt-oz-bridge   # connect Zulip
+    sudo /opt/jt-oz-bridge/install.py zulip      # connect Zulip; asks for what it needs
     ./install.py download          # on a connected machine: add what an offline host needs
     ./install.py bundle --wheel W --sbom S --requirements R --source . --out dist
 
 A first install creates the service user, directories, a release venv with hash-locked
-dependencies, the configuration (every integration still off), the encryption key and the
-database, then starts the service and waits for ``/readyz``. An upgrade installs the new
+dependencies, a short configuration (every integration still off; ``config.example.toml``
+lists every other setting), the encryption key and the database, then starts the service,
+waits for ``/readyz`` and, at a terminal, offers to connect Zulip straight away. An upgrade installs the new
 release beside the running one, waits for unfinished Zulip output, stops the bridge, takes
 a backup, migrates, switches the systemd drop-ins and watches the service; if anything fails
 before the database schema changes, it switches back to the previous release by itself.
 
-``zulip`` checks the bot and its private channel with GET requests only, stores the bot's
-API key without showing it, and fills in ``[[zulip_realms]]`` with the channel's ID and the
-user IDs of the people in it, after the installed release validated the result.
+``zulip`` asks for the server, the bot and the channel unless ``--url``, ``--bot-email``
+and ``--channel`` name them, checks the bot and its private channel with GET requests only,
+stores the bot's API key without showing it, and fills in ``[[zulip_realms]]`` with the
+channel's ID and the user IDs of the people in it, after the installed release validated
+the result.
 
 It never installs, starts, stops or restarts OpenCode, never opens OpenCode's database and,
 apart from ``zulip``, never edits an existing configuration or unit file: it only reports a
@@ -64,7 +66,17 @@ OBSERVER = "jt-oz-observer.service"
 RELEASE_DROPIN = "50-release.conf"
 RELEASE_PATH = re.compile(r"/releases/([0-9a-f]{64})/")
 WHEEL_NAME = re.compile(r"jt_oz_bridge-(\d+\.\d+\.\d+(?:[a-z]+\d+)?)-py3-none-any\.whl")
-SECRET_KEY_LINE = re.compile(r'^secret_key_ref = "env:JTOZ_SECRET_KEY"$', re.M)
+# What a first install writes; every setting it leaves out keeps its default.
+CONFIG_TEMPLATE = """\
+# jt-oz-bridge configuration, written by install.py.
+# Only what differs from the defaults is here. config.example.toml in the release bundle
+# lists every setting with its default; add a line here only to change one.
+# `sudo /opt/jt-oz-bridge/install.py zulip` fills in the Zulip part.
+
+[security]
+secret_key_ref = "file:{key}"
+"""
+DEFAULT_CHANNEL = "jt-oz-bridge"
 # Output still owed to Zulip blocks an upgrade; OpenCode work in progress does not, because
 # the bridge catches up with it after the restart.
 UNFINISHED_OUTPUT = "SELECT count(*) FROM deliveries WHERE state IN ('pending', 'sending')"
@@ -181,6 +193,12 @@ class Host:
 
     def ask_secret(self, prompt: str) -> str:
         return getpass.getpass(prompt)
+
+    def ask(self, prompt: str) -> str:
+        return input(prompt)
+
+    def interactive(self) -> bool:
+        return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def say(text: str) -> None:
@@ -647,12 +665,8 @@ class Installer:
         key = layout.secrets / "master.key"
         if layout.config.exists():
             say(f"keeping the existing {layout.config}")
-        elif self.step(f"write {layout.config} from config.example.toml, every integration off"):
-            text = (bundle.root / "config.example.toml").read_text()
-            if not SECRET_KEY_LINE.search(text):
-                raise Stop("config.example.toml has no default secret_key_ref line")
-            text = SECRET_KEY_LINE.sub(f'secret_key_ref = "file:{key}"', text)
-            layout.config.write_text(text)
+        elif self.step(f"write a short {layout.config}, every integration off"):
+            layout.config.write_text(CONFIG_TEMPLATE.format(key=key))
             layout.config.chmod(0o640)
             self.host.chown(layout.config, "root", SERVICE_USER)
         if self.step("validate the configuration"):
@@ -675,9 +689,18 @@ class Installer:
         say("")
         say(f"jt-oz-bridge {bundle.version} is installed and running (every integration is off).")
         say(f"BACK UP {key} NOW, apart from the backups: no backup can be read without it.")
-        say(
-            "Next: connect Zulip and OpenCode, see docs/INSTALL.md section 'Connect Zulip and OpenCode'."
-        )
+        if self.plan or not self.host.interactive():
+            say("Next: connect Zulip with `sudo /opt/jt-oz-bridge/install.py zulip`.")
+            return EXIT_OK
+        say("")
+        if self.host.ask("Connect Zulip now? [Y/n] ").strip().lower() in ("n", "no"):
+            say("Later: `sudo /opt/jt-oz-bridge/install.py zulip`.")
+            return EXIT_OK
+        try:
+            self.connect_zulip(None, None, [], None)
+        except Stop as stop:
+            say(f"Zulip is not connected yet: {stop}")
+            say("Fix that, then run `sudo /opt/jt-oz-bridge/install.py zulip` again.")
         return EXIT_OK
 
     def install_main_unit(self, bundle: Bundle, release: Path) -> None:
@@ -968,14 +991,27 @@ class Installer:
     # -- connect Zulip -----------------------------------------------------------------------------
 
     def connect_zulip(
-        self, url: str, bot_email: str, channels: list[str], key_file: Path | None
+        self, url: str | None, bot_email: str | None, channels: list[str], key_file: Path | None
     ) -> int:
-        """Check the bot and channels with GET requests only, then fill in [[zulip_realms]]."""
+        """Check the bot and channels with GET requests only, then fill in [[zulip_realms]].
+
+        What the command line leaves out is asked for at a terminal, and stops otherwise.
+        """
         if tomllib is None:
             raise Stop("connecting Zulip needs Python 3.11 or newer to read the configuration")
         current = installed(self.layout)
         if not current.present or not self.layout.config.is_file():
             raise Stop("install the bridge first: sudo ./install.py")
+        if not (url and bot_email and channels):
+            if not self.host.interactive():
+                raise Stop("zulip needs --url, --bot-email and --channel")
+            say("Create a generic bot in Zulip (Personal settings, Bots) and a private channel")
+            say("with the bot and the people who may use it, then answer:")
+            url = url or self.host.ask("Zulip address, like https://chat.example.com: ").strip()
+            bot_email = bot_email or self.host.ask("The bot's email address: ").strip()
+            if not channels:
+                name = self.host.ask(f"Private channel [{DEFAULT_CHANNEL}]: ").strip()
+                channels = [name or DEFAULT_CHANNEL]
         if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?", url.rstrip("/")):
             raise Stop("--url must be the Zulip server's https:// address, without a path")
         if not channels:
@@ -1112,11 +1148,19 @@ def toml_value(value: object) -> str:
 
 
 def set_realm(text: str, values: dict[str, object]) -> str:
-    """Set keys of the one [[zulip_realms]] table, leaving every other line as it is."""
+    """Set keys of the one [[zulip_realms]] table, leaving every other line as it is.
+
+    A configuration without one, like the short one a first install writes, gets it appended.
+    """
     lines = text.splitlines(keepends=True)
     # A sealed configuration quotes table and key names: [["zulip_realms"]], "url" = ...
     header = re.compile(r'\[\[\s*"?zulip_realms"?\s*\]\]')
     starts = [i for i, line in enumerate(lines) if header.fullmatch(line.strip())]
+    if not starts:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += ["\n", "[[zulip_realms]]\n", 'id = "primary"\n']
+        starts = [len(lines) - 2]
     if len(starts) != 1:
         raise Stop("the configuration needs exactly one [[zulip_realms]] table; edit it by hand")
     start = starts[0]
@@ -1315,8 +1359,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "rollback":
             return installer.rollback()
         if args.action == "zulip":
-            if not args.url or not args.bot_email:
-                raise Stop("zulip needs --url and --bot-email")
             return installer.connect_zulip(
                 args.url, args.bot_email, args.channel, args.api_key_file
             )

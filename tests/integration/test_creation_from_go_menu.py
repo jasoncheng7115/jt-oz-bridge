@@ -10,8 +10,9 @@ from html import unescape
 from sqlalchemy import select, update
 
 from jt_oz_bridge.storage.control_models import Binding
-from jt_oz_bridge.storage.models import Action
+from jt_oz_bridge.storage.models import Action, Delivery
 from tests.integration.test_creation_commands import close, environment, route
+from tests.integration.test_session_creation_journal import rows
 
 
 def shortcuts(e, monkeypatch):
@@ -64,7 +65,8 @@ async def test_number_on_the_new_row_creates_one_root_and_sends_the_opening_mess
         row, item, reply, action = await choose_new(e, monkeypatch)
         assert action.payload["menu_choice"] == row
         assert action.payload["prompt"]["text"] == "Check the security status"
-        assert action.payload["intent"]["title"] is None
+        # The topic names the new conversation, so nobody sees it by its ID.
+        assert action.payload["intent"]["title"] == item.topic
         assert not [m for m, _ in e["wire"] if m == "POST"]
         await e["pipe"].creation_commands.once()
         action, active = await e["pipe"].creation.journal.load(action.id)
@@ -73,6 +75,10 @@ async def test_number_on_the_new_row_creates_one_root_and_sends_the_opening_mess
         (prompt,) = await actions(db, "prompt")
         assert prompt.binding_id == active.id and prompt.state == "queued"
         assert prompt.payload["text"] == "Check the security status"
+        assert active.title == item.topic
+        (notice,) = await rows(db, Delivery)
+        text = unescape(notice.payload["content"])
+        assert "“" + item.topic + "”" in text and active.session_id not in text
         # A replayed choice is the same reservation, never a second Root or prompt.
         again = await e["pipe"].router.route(item)
         assert again.action_id == reply.action_id
@@ -196,3 +202,12 @@ async def test_a_project_channel_offers_no_other_projects_creation(db, monkeypat
         assert "!oz new " not in listed.text and not await actions(db, "session.create")
     finally:
         await close(e)
+
+
+def test_a_topic_that_cannot_be_a_title_leaves_the_conversation_untitled():
+    from jt_oz_bridge.services.session_creation_journal import topic_title
+
+    assert topic_title(" 資安維運 ") == "資安維運"
+    assert topic_title("") is None
+    assert topic_title("a‮b") is None
+    assert topic_title("x" * 513) is None

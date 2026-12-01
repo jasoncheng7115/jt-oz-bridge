@@ -2106,3 +2106,146 @@ async def test_explicit_enrollment_keeps_strict_leaf_resource_start_despite_tree
     finally:
         await graph.close(pipeline)
         await graph.store.release_lease(graph.holder, graph.epoch)
+
+
+def compaction_enrollment(enrolled, project_id=None):
+    """Synthetic operator pin; the real one seals an observed compaction of a trial session."""
+    from jt_oz_bridge.adapters.opencode.resources import INSTALLED_SCHEMA
+
+    ref = enrolled.ref
+    observation = {
+        "format": "native-compaction-observation-v1",
+        "operation": "session.compact",
+        "backend_id": ref["backend_id"],
+        "backend_identity": ref["backend_identity"],
+        "contract_sha256": INSTALLED_SCHEMA,
+        "session": "ses_synthetic_trial",
+        "request": {
+            "method": "POST",
+            "path": "/api/session/{sessionID}/compact",
+            "body": {"delivery": "queue"},
+        },
+        "acknowledgement": {
+            "status": 200,
+            "type": "compaction",
+            "delivery": "queue",
+            "same_session": True,
+        },
+        "after": {"active": False, "compaction": {"status": "completed", "reason": "manual"}},
+    }
+    entry = {"project_id": project_id or ref["project_id"], "evidence": None}
+
+    def seal():
+        entry["evidence"] = enrolled.pin("compaction.json", observation)
+        enrolled.manifest["compaction_projects"] = [entry]
+        enrolled.save()
+
+    seal()
+    return SimpleNamespace(observation=observation, entry=entry, seal=seal)
+
+
+def test_compaction_is_off_and_absent_from_a_manifest_that_does_not_name_it(enrolled):
+    value, _sha = module.read_enrollment(enrolled.settings)
+    assert value.compaction_projects == () and module.compaction_scope(value) == {}
+    assert "compaction_projects" not in value.model_dump(mode="json")
+
+
+def test_a_project_named_with_a_matching_observation_may_compact(enrolled):
+    compaction_enrollment(enrolled)
+    value, _sha = module.read_enrollment(enrolled.settings)
+    assert module.compaction_scope(value) == {
+        enrolled.ref["backend_id"]: frozenset({enrolled.ref["project_id"]})
+    }
+    # The pinned qualification and everything hashed from it stay as they were.
+    assert "session.compact" not in value.backends[0].verified_operations
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "unknown_project",
+        "duplicate",
+        "format",
+        "operation",
+        "backend",
+        "identity",
+        "contract",
+        "body",
+        "acknowledged_type",
+        "acknowledged_delivery",
+        "other_session",
+        "not_completed",
+        "changed_bytes",
+    ],
+)
+def test_compaction_needs_an_enrolled_project_and_a_matching_completed_observation(
+    enrolled, change
+):
+    c = compaction_enrollment(enrolled, "foreign-project" if change == "unknown_project" else None)
+    o = c.observation
+    if change == "duplicate":
+        enrolled.manifest["compaction_projects"].append(copy.deepcopy(c.entry))
+    elif change == "format":
+        o["format"] = "native-compaction-observation-v0"
+    elif change == "operation":
+        o["operation"] = "session.fork"
+    elif change == "backend":
+        o["backend_id"] = "another-backend"
+    elif change == "identity":
+        o["backend_identity"] = "another-installed-instance"
+    elif change == "contract":
+        o["contract_sha256"] = "0" * 64
+    elif change == "body":
+        o["request"]["body"] = {"delivery": "immediate"}
+    elif change == "acknowledged_type":
+        o["acknowledgement"]["type"] = "prompt"
+    elif change == "acknowledged_delivery":
+        o["acknowledgement"]["delivery"] = "immediate"
+    elif change == "other_session":
+        o["acknowledgement"]["same_session"] = False
+    elif change == "not_completed":
+        o["after"]["compaction"]["status"] = "failed"
+    if change == "changed_bytes":
+        enrolled.documents[Path(c.entry["evidence"]["path"])] += b" "
+    elif change not in {"unknown_project", "duplicate"}:
+        c.seal()
+    enrolled.save()
+    with pytest.raises(ValueError):
+        module.read_enrollment(enrolled.settings)
+
+
+@pytest.mark.parametrize("compacts", [True, False])
+async def test_compaction_reaches_only_the_transport_and_the_named_projects_roots(
+    enrolled, db, compacts
+):
+    from jt_oz_bridge.domain.models import SessionRef
+    from jt_oz_bridge.storage.fencing import ConsumerFence
+
+    if compacts:
+        compaction_enrollment(enrolled)
+    value, sha = module.read_enrollment(enrolled.settings)
+    pipeline = module.build_pipeline(enrolled.settings, value, sha, db, ConsumerFence("unused", 1))
+    backend = next(iter(pipeline.backends.values()))
+    root = backend.registered.client.selected(value.backends[0].reference)
+    guard, ref = root.execution.scope_guard, value.backends[0].reference
+    try:
+        transport = root.execution.transport
+        assert ("session.compact" in transport.attestation.verified_operations) is compacts
+        assert value.backends[0].verified_operations <= transport.attestation.verified_operations
+        assert root.execution.proofs.feed.compaction_projects == (
+            frozenset({ref.project_id}) if compacts else frozenset()
+        )
+        policy = guard.enrollments[ref]
+        assert "session.compact" not in policy.operations
+        assert guard._operation_enrolled(ref, policy, "session.compact") is compacts
+        # A chat-created Root of the same project shares the feed; another project does not.
+        created = SessionRef.model_validate({**ref.model_dump(), "upstream_session_id": "ses_new"})
+        assert guard._operation_enrolled(created, policy, "session.compact") is compacts
+        other = SessionRef.model_validate({**ref.model_dump(), "project_id": "other-project"})
+        assert guard._operation_enrolled(other, policy, "session.compact") is False
+        # Nothing else is widened.
+        assert guard._operation_enrolled(ref, policy, "session.fork") is False
+    finally:
+        for resource in backend.resources:
+            await resource.close()
+        await pipeline.scope.client.close()

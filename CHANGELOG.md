@@ -4,6 +4,16 @@ English · [繁體中文](CHANGELOG_zh-tw.md) · [日本語](CHANGELOG_ja.md)
 
 Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor version may change configuration or behaviour; the notes say how to upgrade.
 
+## 0.1.4
+
+- A new conversation started from a topic's menu (or by `!new` without a title) is named after the topic, so the reply and later menus show that name instead of an ID such as `ses_jtoz_…`. A conversation that still has no title is shown as "untitled".
+- Installing asks less of you. A first install writes a configuration of a few lines (the key file only) instead of the 172-line example; every other setting keeps its default, and `config.example.toml` still lists them all. At the end, at a terminal, it asks whether to connect Zulip now.
+- `sudo /opt/jt-oz-bridge/install.py zulip` asks for the Zulip address, the bot's email and the channel (default `jt-oz-bridge`) when they are not given as `--url`, `--bot-email` and `--channel`, and adds the `[[zulip_realms]]` table when the configuration has none.
+- `ops/server/onboard_root.py` looks up the service accounts (the user OpenCode's unit runs as, and `jtoz`) and the bridge's database, instead of assuming fixed user IDs and a fixed path.
+- `!compact` can be turned on for a project: the runtime manifest's new `compaction_projects` names it together with a sealed observation of one compaction on a disposable session. Every Root of the project can then compact from chat (preview, then `!ok`), chat-created ones included, and existing policy files and conversations are left as they were.
+- The 💡 notice about a long conversation suggests `!compact` (then `!ok`) first where the conversation can be compacted from chat, and a new conversation only as the other choice.
+- When reading a conversation's session tree runs past its 5-second limit, the bridge reads it again later instead of exiting and being restarted by systemd.
+
 ## 0.1.3
 
 - One command installs or upgrades the bridge. Each release gets an install bundle, `jt-oz-bridge-<version>.tar.gz`, and `sudo ./install.py` in it does a first install (service user, directories, Python, the hash-locked venv and its SBOM check, a configuration with every integration off, the key, the database and the unit, up to `/readyz`). On an installed bridge the same command upgrades it: it waits for messages still being sent to Zulip, backs up, migrates, switches and watches the service, and switches back by itself if anything fails before the schema changes. `--plan` shows what it would do, `stage` installs a release beside the running one, `rollback` undoes the last upgrade, and `download` makes the bundle work offline. It never touches OpenCode or an existing unit file.

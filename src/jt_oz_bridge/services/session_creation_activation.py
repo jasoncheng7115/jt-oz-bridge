@@ -499,7 +499,7 @@ class SessionCreationActivation:
             "lifecycle.created",
             locale,
             title=visible(binding.title)
-            if binding.title
+            if binding.title and binding.title != binding.session_id
             else tr.render("lifecycle.untitled", locale),
             project=visible(binding.project_id),
         )
