@@ -16,18 +16,33 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from jt_oz_bridge.adapters.opencode.contracts import OpenAPIProfile
 from jt_oz_bridge.adapters.opencode.host_owner import HostOwnerEnrollment, LinuxHostOwnerProbe
 from jt_oz_bridge.adapters.opencode.inspection import INSPECTION_READS, V2SessionInspection
+from jt_oz_bridge.adapters.opencode.project_policy import NativePolicyEnrollment
 from jt_oz_bridge.adapters.opencode.resources import INSTALLED_SCHEMA
 from jt_oz_bridge.adapters.opencode.transport import ContractAttestation, V2HTTPTransport
 from jt_oz_bridge.config import Settings
 from jt_oz_bridge.domain.control import ControlModel
-from jt_oz_bridge.domain.inspection import InspectionProtocolQuery, InspectionProtocolResponse
+from jt_oz_bridge.domain.inspection import (
+    InspectionAccess,
+    InspectionBot,
+    InspectionChannelAccess,
+    InspectionProjectAccess,
+    InspectionProtocolQuery,
+    InspectionProtocolResponse,
+    InspectionRootAccess,
+)
 from jt_oz_bridge.domain.runtime_readiness import ConsumerLeaseObservation, RuntimeModeSnapshot
 from jt_oz_bridge.security.json_data import strict_loads
 from jt_oz_bridge.security.root_files import root_bytes
 from jt_oz_bridge.security.secrets import resolve_secret
 from jt_oz_bridge.services.inspection_socket import InspectionSocketServer
 from jt_oz_bridge.services.local_inspection import InspectionRuntimeScope, LocalSessionInspector
-from jt_oz_bridge.services.runtime_enrollment import RootFile, read_enrollment
+from jt_oz_bridge.services.runtime_enrollment import (
+    RootFile,
+    RuntimeEnrollment,
+    adoption_pins,
+    compaction_scope,
+    read_enrollment,
+)
 from jt_oz_bridge.services.runtime_status import RuntimeStatusReader
 from jt_oz_bridge.storage.database import CURRENT_REVISION, Database
 from jt_oz_bridge.storage.sessions import SessionFactory
@@ -123,6 +138,77 @@ class ReadOnlyInspectionDatabase(Database):
 
     async def close(self) -> None:
         await self.engine.dispose()
+
+
+def access_summary(settings: Settings, enrolled: RuntimeEnrollment) -> InspectionAccess:
+    """Who may use the Bridge and what each project allows, from reviewed files only.
+
+    No Zulip or OpenCode request: the bot fields come from the enrollment, and
+    OpenCode's own tool rules are listed only as the pinned policy fingerprint.
+    """
+    realm = next(
+        (r for r in settings.zulip_realms if r.id == enrolled.realm.realm_id and r.enabled), None
+    )
+    offered = {
+        item.channel_id: tuple(item.projects) for item in (realm.channel_projects if realm else ())
+    }
+    creation = (
+        {c.anchor.project_id for c in enrolled.creation_projects}
+        if settings.runtime.session_creation_enabled
+        else set()
+    )
+    tree = {
+        project_id
+        for project_id, (_policy, lineage) in adoption_pins(enrolled).items()
+        if lineage is not None and lineage.qualification_scope == "tree"
+    }
+    compacting = compaction_scope(enrolled)
+    generated = (
+        enrolled.generated_references()
+        if settings.runtime.generated_returns_enabled
+        else frozenset()
+    )
+    enabled = {p.id for p in settings.projects if p.enabled}
+    projects: dict[str, InspectionProjectAccess] = {}
+    for row in enrolled.backends:
+        ref = row.reference
+        policy = NativePolicyEnrollment.model_validate(strict_loads(row.policy.read()))
+        root = InspectionRootAccess(
+            session_id=ref.upstream_session_id,
+            directory=ref.canonical_directory,
+            operations=tuple(sorted(policy.operations)),
+            policy_fingerprint=policy.fingerprint_sha256,
+            generated_returns=ref in generated,
+        )
+        current = projects.get(ref.project_id) or InspectionProjectAccess(
+            project_id=ref.project_id,
+            backend_id=ref.backend_id,
+            enabled=ref.project_id in enabled,
+            new_conversations=ref.project_id in creation,
+            fork_topics=ref.project_id in creation and settings.runtime.session_fork_topics_enabled,
+            subagents=ref.project_id in tree,
+            compact=ref.project_id in compacting.get(ref.backend_id, frozenset()),
+        )
+        projects[ref.project_id] = current.model_copy(update={"roots": (*current.roots, root)})
+    r = enrolled.realm
+    return InspectionAccess(
+        realm_id=r.realm_id,
+        realm_url=r.url,
+        bot=InspectionBot(
+            user_id=r.bot_user_id,
+            owner_id=r.bot_owner_id,
+            zulip_version=r.zulip_version,
+            feature_level=r.feature_level,
+        ),
+        allowed_user_ids=tuple(sorted(realm.allowed_user_ids)) if realm else (),
+        channels=tuple(
+            InspectionChannelAccess(channel_id=channel, projects=offered.get(channel, ()))
+            for channel in sorted(realm.allowed_channel_ids if realm else ())
+        ),
+        projects=tuple(projects[key] for key in sorted(projects)),
+        file_returns=settings.runtime.file_returns_enabled,
+        schedules=settings.runtime.prompt_schedules_enabled,
+    )
 
 
 async def grant_peer_access(path: Path, uids: frozenset[int], permissions: str) -> None:
@@ -235,6 +321,12 @@ async def serve_observer(settings: Settings, policy_path: Path) -> None:
             for r in enrolled.backends
         )
 
+        try:
+            access: InspectionAccess | None = access_summary(settings, enrolled)
+        except (OSError, ValueError):
+            # The session listings never depend on this summary; `access` reports it missing.
+            access = None
+
         async def runtime_snapshot(
             lease: ConsumerLeaseObservation, healthy: bool
         ) -> RuntimeModeSnapshot:
@@ -265,6 +357,7 @@ async def serve_observer(settings: Settings, policy_path: Path) -> None:
                 if realm.enabled and realm.id == p.realm_id
             },
             runtime_snapshot=runtime_snapshot,
+            access=access,
         )
 
         async def handler(query: InspectionProtocolQuery) -> InspectionProtocolResponse:

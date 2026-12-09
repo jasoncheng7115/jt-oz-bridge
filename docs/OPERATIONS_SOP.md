@@ -2,7 +2,7 @@
 
 [繁體中文](OPERATIONS_SOP_zh-tw.md) · [Install](INSTALL.md) · [Upgrade](UPGRADE.md) · [Testing](TESTING.md)
 
-How to run jt-oz-bridge on a Linux host next to an existing OpenCode. Paths are the defaults: `/etc/jt-oz-bridge` for config, `/var/lib/jt-oz-bridge/service` for state, `/opt/jt-oz-bridge/releases/<wheel-sha256>` for releases. This is a development build (0.1.4) with no formal release yet; following these steps does not by itself make a deployment production-ready.
+How to run jt-oz-bridge on a Linux host next to an existing OpenCode. Paths are the defaults: `/etc/jt-oz-bridge` for config, `/var/lib/jt-oz-bridge/service` for state, `/opt/jt-oz-bridge/releases/<wheel-sha256>` for releases. This is a development build (0.1.5) with no formal release yet; following these steps does not by itself make a deployment production-ready.
 
 ## Rules that always apply
 
@@ -79,7 +79,26 @@ Rolling back to a release older than button-saved queue replies leaves receipts 
 
 ## Onboard a project
 
-Run `ops/server/onboard_root.py` with the selected release's Python, as root. It proves one existing conversation against this host using read-only requests and controlled test files, and adds it to the runtime manifest the bridge already has; it does not write a first manifest. It never opens the OpenCode database and never restarts OpenCode.
+One command does it, inside the unpacked bundle of the release in use:
+
+```sh
+sudo ./install.py project <project-id> --session <ses_...> --directory <workspace> \
+    --native-project <OpenCode project ID> --plan      # every step, nothing changed
+sudo ./install.py project <project-id> --session <ses_...> --directory <workspace> \
+    --native-project <OpenCode project ID>
+```
+
+It runs the steps below in order, with a private directory helper for the probe and `cleanup` even after a failed probe. Then it checks the new manifest with the release's own loader and `validate`, and activates it in one short window: stop the observer and Bridge, back up the database, install the new helper config and restart only the directory helper, run `enroll-runtime`, install the new `config.toml` and `local-observer.json`, start Bridge, wait for `/readyz`, start the observer and watch it. If anything fails after the switch, it puts the previous files back and restarts the same way. The previous files stay in `/var/backups/jt-oz-bridge/pre-project-<tag>-<time>-files`, and the database backup is beside them. It refuses a bridge without a runtime manifest: the first project needs the bootstrap tool, which is not released yet.
+
+The same command turns more on for a project that is already connected, with all results merged into one runtime manifest:
+
+- `--new-conversations --permissions rules.json` runs `certify_creation.py` ([below](#allow-new-conversations-in-a-project)). `rules.json` is the new conversations' rules, normally the agent's own.
+- `--subagents --lineage-target <ses_...>` runs `certify_lineage.py` on a disposable conversation ([below](#allow-subagents-tree-lineage)).
+- `--compact --compact-evidence <file>` adds a `compaction_projects` entry for `!compact` (see `docs/SESSION_LIFECYCLE.md`). The file is one compaction observed on a **disposable** conversation of this OpenCode; the command never compacts anything itself, and it refuses a file the runtime would refuse.
+
+Steps that create a permanent conversation or send operator prompts stop after their GET-only plan. The command then prints the exact flags to add (the plan's checksum and the acknowledgement); run it again with them. Finished steps are kept under `--tag`, so the run continues where it stopped. `--stage-only` builds and checks everything in `/etc/jt-oz-bridge/runtime-project-<tag>/` without switching.
+
+By hand instead, run `ops/server/onboard_root.py` with the selected release's Python, as root. It proves one existing conversation against this host using read-only requests and controlled test files, and adds it to the runtime manifest the bridge already has; it does not write a first manifest. It never opens the OpenCode database and never restarts OpenCode.
 
 The spec file names `tag`, `release`, `project_id`, `directory`, `session_id`, `native_project_id` and `probe_socket`.
 
@@ -111,6 +130,8 @@ Run `ops/server/certify_creation.py` as root with the selected release's Python.
 1. Add that entry to a new runtime manifest. Add `session.create` and `session.get` to `verified_operations` of every Root on that backend.
 2. Point a copy of the config at it and set `session_creation_enabled = true`. Update `runtime_enrollment_sha256` in a copy of the observer file.
 3. Validate the copy as the service user. Then switch in one short window, the same way as a release switch. Keep the old config and observer files so a rollback restores them.
+
+`install.py project <project-id> --new-conversations --permissions rules.json` runs `plan`, stops for the go-ahead, then runs `certify` and does steps 1–3 for you (see [Onboard a project](#onboard-a-project)).
 
 New conversations can use `!files` and `!file` when their rules equal the source conversation's and the project has no saved approvals. Copying the agent's own rules, as above, meets that.
 
@@ -163,7 +184,7 @@ $PY certify_generated.py stage   --spec spec.json   # no OpenCode request
 
 ## Allow subagents (tree lineage)
 
-A leaf-qualified Root refuses all work once its agent starts a subagent (`leaf_descendants_require_qualification`). [`certify_lineage.py`](../ops/server/certify_lineage.py) issues the operator-reviewed `installed-original-lineage-resource-observation-v1` document (`qualification_scope: "tree"`) and stages the `adoption_projects` entry that switches one enrolled Root to the tree provider (see explicit runtime pins). Run it as root with the selected release's Python, one step at a time:
+A leaf-qualified Root refuses all work once its agent starts a subagent (`leaf_descendants_require_qualification`). [`certify_lineage.py`](../ops/server/certify_lineage.py) issues the operator-reviewed `installed-original-lineage-resource-observation-v1` document (`qualification_scope: "tree"`) and stages the `adoption_projects` entry that switches one enrolled Root to the tree provider (see explicit runtime pins). `install.py project <project-id> --subagents --lineage-target <ses_...>` runs these three steps, stops for the go-ahead before `certify`, and switches (see [Onboard a project](#onboard-a-project)). By hand, run it as root with the selected release's Python, one step at a time:
 
 ```sh
 $PY certify_lineage.py plan    --spec spec.json   # GET only, writes nothing
@@ -183,6 +204,56 @@ $PY certify_lineage.py stage   --spec spec.json   # GET only, then writes the st
 ## Evaluate an OpenCode upgrade
 
 Do not upgrade OpenCode in place. Bridge pins the exact version and refuses anything else. Run `check_native_upgrade.py` first and follow [Upgrade](UPGRADE.md). A clean result only tells you what to requalify.
+
+## Settings
+
+```sh
+sudo /opt/jt-oz-bridge/install.py settings                       # show; at a terminal, change by number
+sudo /opt/jt-oz-bridge/install.py settings --set retention.finalized_payload_days=14 --plan
+sudo /opt/jt-oz-bridge/install.py settings --set i18n.default_timezone=Asia/Taipei
+```
+
+- **What it shows.** The configuration in plain words: Zulip channels and allowed people by ID, OpenCode servers and approved plugins, projects, runtime features, time zone, how long data is kept, quotas and limits. It never shows an address, an email, a workspace path or a secret.
+- **Names.** IDs are shown with the names Zulip gives for them (a person's full name, a channel's name, never an email), asked read-only with the bot's key; `sudo /opt/jt-oz-bridge/install.py topics` and `access` do the same for the observer's lists. `--no-names` shows IDs only.
+- **What it changes.** Only these, each checked against its allowed values:
+
+  | Key | Meaning | Allowed |
+  |---|---|---|
+  | `zulip.default_locale` | Language of Bridge's messages for people whose own language is not known | `en`, `zh-TW` |
+  | `i18n.default_timezone` | Time zone of schedules | a time zone name such as `Asia/Taipei` |
+  | `retention.finalized_payload_days` | Days the text of finished replies is kept | 1–365 |
+  | `retention.temporary_artifact_days` | Days uploaded and returned files are kept | 1–365 |
+  | `retention.audit_metadata_days` | Days the audit trail is kept | 30–3650 |
+  | `runtime.prompt_schedules_enabled`, `runtime.zulip_format_instructions_enabled` | Timed prompts; asking the AI to write for Zulip | on or off |
+  | Every other `runtime.*_enabled` feature | Mirror, previews, file returns, file menus, new conversations, fork topics, Git | off only: turning one on needs its qualification (the sections above, or `install.py project`) |
+
+- **What it does.** It shows each change as old → new (`--plan` stops there). At a terminal without `--set` it applies only after you type `yes`. Then it validates with the installed release, keeps the previous file as `config.toml.<time>`, stops the observer, restarts Bridge, waits for `/readyz` and starts the observer; if Bridge does not come back it puts the previous file back. A stopped Bridge is left stopped. It never restarts OpenCode.
+- **What it refuses.** Anything else, with where to go: the Zulip connection (`install.py zulip`), plugin approvals (`install.py approve-plugin`), projects and backends (`install.py project`), secrets, safety limits, budgets and quotas. Change those by hand only as the other sections of this document describe, then validate as `jtoz` and restart Bridge before the observer.
+
+## Approve a changed OpenCode plugin
+
+A global OpenCode plugin that changes, for example an audit plugin that another team updates and then restarts OpenCode for, makes every policy fingerprint differ, so Bridge refuses to start. The journal says `observer_plugin_changed ... path=...` for an approved plugin, and the stop notice in `Bridge 狀態` names the file. Nothing about it changes by itself: a person reads the plugin and decides.
+
+```sh
+sudo /opt/jt-oz-bridge/install.py approve-plugin --plan   # only show
+sudo /opt/jt-oz-bridge/install.py approve-plugin
+```
+
+- **What it shows.** For each approved plugin whose file no longer has the approved bytes, and each new plugin file in the same directory or in `/etc/opencode/plugins`, it shows:
+  - the path, the size, and the approved and current sha256;
+  - the whole file, with terminal control characters shown as `\x..`;
+  - what changed since the copy it kept at the last approval (in `/etc/jt-oz-bridge/approved-plugins/`, named by sha256, `root:jtoz` 640).
+- **How you approve.** Only at a terminal, and only by typing the first 8 characters of a plugin's current sha256. Anything else leaves that plugin unapproved. There is no option that skips reading.
+- **What it does after you approve.**
+  1. Writes the new hash into `config.toml`, keeping the previous file as `config.toml.<time>`.
+  2. Validates the result with the installed release.
+  3. Stops the observer, restarts Bridge, waits for `/readyz`, then starts the observer.
+  4. If Bridge does not come back, puts the previous configuration back and restarts the same way.
+  5. Records the approval in `install-history.jsonl`. A stopped Bridge is left stopped.
+- **What it never does.** It never restarts or touches OpenCode and never changes a plugin file.
+- **A new plugin's id.** It is taken from the file name. Bridge leaves a plugin out of the fingerprint only if OpenCode reports exactly that id, path and state, so a different id stays drift.
+
+By hand instead: read the file, put `sha256sum <path>` into its `[[opencode_backends.observer_plugins]]` table, validate as `jtoz`, and restart Bridge before the observer. Approving is your statement that the plugin only observes; Bridge does not prove it.
 
 ## Upgrade Zulip
 
@@ -207,6 +278,10 @@ Bridge accepts the Zulip release it was qualified on and later maintenance relea
 
 ## When replies stop
 
+Start with `sudo /opt/jt-oz-bridge/install.py status`: it checks the items below in one read-only pass, explains the journal codes in plain words and ends each problem with the command to run next.
+
+Add `--lang zh-TW` or `--lang ja` to read it in Traditional Chinese or Japanese (it also follows `JTOZ_LANG` or the locale); the commands under each problem stay as they are.
+
 Check in this order. All of it is read-only.
 
 ```sh
@@ -214,6 +289,8 @@ systemctl is-active jt-oz-bridge jt-oz-observer opencode
 curl -s http://127.0.0.1:8765/readyz          # default bind; expect ready true
 jt-oz-bridge doctor
 jt-oz-bridge sessions                         # state and "paused" for each conversation
+jt-oz-bridge topics                           # each channel/topic, its conversation and last activity
+jt-oz-bridge access                           # who may use it, grants, and what each project has on
 journalctl -u jt-oz-bridge --since -1h -p warning --no-pager
 journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_watch|creation_held|creation_restore|public_feed'
 ```
@@ -230,6 +307,7 @@ journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_
 | `creation_held action=... kind=... code=...` | A new conversation from chat stopped before it was connected. The topic stays "creating". `code` says which check failed | The person types anything in that topic to see the status, then `!go`. If the same code returns, keep the logs and report it |
 | `creation_restore_deferred action=... session=... kind=... code=...` | At startup one conversation opened from chat could not be connected again (in any project, for example after an OpenCode plugin or policy change). Bridge starts anyway; only that conversation refuses work and is read again (GET only) every 30 seconds. A message sent there meanwhile waits up to 5 minutes; if the conversation is still not back, the person is told once that it was not sent | Wait for `creation_restore_recovered`. If the same code repeats, keep the logs and report it; `created_root_current_policy_changed` or `creation_policy_source_drifted_from_operator_approval` means OpenCode's policy changed and needs an operator review |
 | `creation_restore_recovered action=...` | That conversation was connected again | None. Check that replies resumed |
+| `observer_plugin_changed backend=... plugin=... path=...` | An approved OpenCode plugin's file no longer has its approved bytes; Bridge still refuses it as policy drift | Read the file, then run `sudo /opt/jt-oz-bridge/install.py approve-plugin` ([Approve a changed plugin](#approve-a-changed-opencode-plugin)) |
 | `runtime_component_failed stage=worker component=... error_type=... code=...` | One background worker stopped, so Bridge exited and systemd starts it again. `code` is the fixed reason, or `-`. A failed OpenCode read in `native-session-graphs`, a session that changed while it was read, or a read that ran past its 5-second limit, is retried instead and shows as `work_deferred category=original_graph_native_unavailable` or `original_graph_changed_while_reading` | If the same component and code repeat, keep the logs and report them |
 | `work_deferred category=original_graph_native_unavailable ... reason=upstream_rejected_request` about once an hour | OpenCode unloads an idle project after about an hour. Its first read after reloading (`/api/agent/build`) is refused once, and Bridge reads again a few seconds later | None. Report it only if the count rises every minute |
 | `dispatch_outcome_uncertain operation=... steer=... kind=... code=...` | Bridge could not tell whether OpenCode received a message (for example the connection broke while sending). `kind` and `code` say how; no text is logged. The message is never sent again by itself | Wait for the `uncertain_prompt_*` line that settles it. Keep the line if it repeats |
@@ -242,7 +320,7 @@ journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_
 | A ⚠️ "The AI seems to be repeating the same step (N times)" line in a topic | The model said the same words and called the same tool 5 times in a row in one turn (the step's message counts them, e.g. `🔧 search ×5`). At most one per turn; queued with the step's plan, so a Bridge restart does not repeat it (audit event `transcript_repeat_hint_queued`). One not yet sent when the turn's reply, outcome or next input comes is cancelled unsent (status `repeat_hint_superseded`, audit event `transcript_repeat_hint_retired`). Bridge never stops the turn itself | Up to the person: `!stop` (or its button) stops the turn; otherwise it keeps running. A model that loops often may be too weak for the task |
 | A 💡 "This conversation is long (about N tokens)" line in a topic | A reply's step read 60,000 tokens of context or more, so every step re-reads that much and gets slow (minutes instead of seconds). Sent once per connected topic, after the reply (audit event `transcript_long_context_hint_queued`); a restart does not repeat it. It suggests `!compact` first when the Root is enrolled for `session.compact` (see `docs/SESSION_LIFECYCLE.md`), and names `!new` in a new topic only when the binding's project is enrolled for creation | Up to the person: compacting keeps the same conversation; a new one starts clean. Where `!new` is not offered, enroll the project for creation (`ops/server/certify_creation.py`) |
 | `restart_pause_released` / `restart_pause_kept_old binding=... after=unclear_work` | After a restart a topic waited for an unclear message to settle (checked every 30 seconds). `released` sent the held messages; `kept_old` told the topic once to use `!go` | None |
-| A ⚠️ message in the topic `Bridge 狀態` | Bridge failed and did not come back by itself within four minutes (one notice per outage; a failure that systemd's next try fixes, as at boot, is not announced). "OpenCode changed" means a pinned file no longer matches; "a plugin was just updated" means an approved observer plugin's file no longer has its approved sha256; "settings or a plugin changed" means a startup check refused, with its reason code; "Zulip now runs a release this Bridge has not been qualified on" names both releases | Stopped: read the journal. Changed: run `check_native_upgrade.py` and do not restart OpenCode to clear it. Settings or plugin: review the change (for an approved observer plugin, read it in full and update its sha256 in the config). Zulip: see [Upgrade Zulip](#upgrade-zulip); qualify Bridge or roll Zulip back |
+| A ⚠️ message in the topic `Bridge 狀態` | Bridge failed and did not come back by itself within four minutes (one notice per outage; a failure that systemd's next try fixes, as at boot, is not announced). "OpenCode changed" means a pinned file no longer matches; "a plugin was just updated" means an approved observer plugin's file no longer has its approved sha256 (the notice names the file); "settings or a plugin changed" means a startup check refused, with its reason code; "Zulip now runs a release this Bridge has not been qualified on" names both releases | Stopped: read the journal. Changed: run `check_native_upgrade.py` and do not restart OpenCode to clear it. Settings or plugin: review the change. For an approved observer plugin, run `sudo /opt/jt-oz-bridge/install.py approve-plugin`: it shows the whole file and what changed, and after you read it and type the start of its new sha256 it writes the hash and restarts Bridge ([Approve a changed plugin](#approve-a-changed-opencode-plugin)). Zulip: see [Upgrade Zulip](#upgrade-zulip); qualify Bridge or roll Zulip back |
 | A 🔔 message in the topic `Bridge 狀態` | The daily release watch found a newer Zulip or OpenCode release, named once per release, with whether this Bridge accepts it | A Zulip maintenance release: plan the upgrade ([Upgrade Zulip](#upgrade-zulip)). A Zulip major release or any OpenCode release: qualify first; do not upgrade in place |
 | A ⚠️ "Bridge is stopped, so this message did not reach OpenCode" reply in an ordinary topic | `jt-oz-bridge-standby.service` (started with the stop notice) answers each topic once while Bridge is down, in the configured private channels only, with that fixed sentence. It reads no content, sends nothing to OpenCode and exits within about a minute once Bridge is ready | Fix the stop as above. Bridge's restart catch-up handles the messages themselves |
 | A ✅ message in the topic `Bridge 狀態` | `jt-oz-bridge-recovered.timer` (every 2 minutes) saw Bridge ready again after a stop notice | None. People see it was a pause, not a loss |

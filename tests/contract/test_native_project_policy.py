@@ -769,3 +769,21 @@ async def test_any_other_or_changed_plugin_is_still_policy_drift(
         assert not writes
     finally:
         await finish(p, t)
+
+
+def test_a_changed_approved_plugin_is_named_for_the_operator_and_still_refused(observer_plugin):
+    from jt_oz_bridge.adapters.opencode import project_policy
+
+    assert project_policy.changed_observer_plugins(REF.backend_id) == []
+    assert project_policy._observer(REF.backend_id, observer_record(observer_plugin))
+    observer_plugin.write_bytes(b"export default { id: 'jt-audit', block: true }\n")
+    # Named so the operator knows what to review; still not left out of the fingerprint.
+    assert project_policy.changed_observer_plugins(REF.backend_id) == [
+        ("jt-audit", str(observer_plugin))
+    ]
+    assert not project_policy._observer(REF.backend_id, observer_record(observer_plugin))
+    observer_plugin.unlink()
+    assert project_policy.changed_observer_plugins(REF.backend_id) == [
+        ("jt-audit", str(observer_plugin))
+    ]
+    assert project_policy.changed_observer_plugins("other") == []

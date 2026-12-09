@@ -7,7 +7,7 @@
 <p align="center"><strong>Talk to your AI coding agent from chat.<br>OpenCode × Zulip, self-hosted on your own infrastructure.</strong></p>
 
 <p align="center">
-  <img src="docs/assets/status-preview.svg" alt="Development preview: 0.1.4" height="24">
+  <img src="docs/assets/status-preview.svg" alt="Development preview: 0.1.5" height="24">
   <img src="docs/assets/runtime-python.svg" alt="Python 3.13" height="24">
   <a href="LICENSE"><img src="docs/assets/license-gpl3.svg" alt="GPL-3.0" height="24"></a>
   <img src="docs/assets/deployment-self-hosted.svg" alt="Self-hosted" height="24">
@@ -21,7 +21,7 @@ Zulip, the bridge, OpenCode and your model servers can all run on your own equip
 
 [Why](#why-jt-oz-bridge) · [Architecture](#how-it-fits-together) · [Commands](#chat-commands) · [Install](#install-upgrade-and-uninstall) · [Security](#security-model) · [Development](#development-quick-start) · [Testing](#testing-and-release-gates) · [Documentation](#documentation) · [License](#license)
 
-> **Status: development preview `0.1.4`.**  
+> **Status: development preview `0.1.5`.**  
 > This is not a finished production release. Core routing, persistence and security boundaries have a large automated test suite, and parts of the flow have been observed against a real OpenCode server and Zulip organization. Complete end-to-end acceptance by real people and official iOS/Android acceptance are **not** complete. Expect changes, and try it on a disposable project first.
 
 ---
@@ -60,7 +60,7 @@ flowchart LR
 |---|---|
 | `jt-oz-bridge serve` | The bridge service: consumes Zulip events, checks authorization, talks to the OpenCode API, delivers results. Listens on loopback (`127.0.0.1:8765`) for health, readiness and the optional admin pages. |
 | Bridge database | Its own SQLite database (PostgreSQL support is in development) with application-level encryption of message payloads. OpenCode's own database is never opened. |
-| `jt-oz-bridge observe-serve` | Optional read-only local observer behind `jt-oz-bridge sessions` and `doctor` on the OpenCode host. |
+| `jt-oz-bridge observe-serve` | Optional read-only local observer behind `jt-oz-bridge sessions`, `topics`, `access` and `doctor` on the OpenCode host. |
 | Owner and directory helpers | Small standard-library services, run as the OpenCode account, that prove which OpenCode process, dataset and project directory are the real ones without reading OpenCode's data. |
 | Stop notice units | Optional units that post one notice to Zulip when the bridge stops and one when it is back. |
 
@@ -118,7 +118,7 @@ On desktop, questions come with buttons; the phone app shows no buttons, so type
 
 The bridge runs on Linux with systemd, next to an existing OpenCode server, as a dedicated non-root user. Each release is installed side by side in its own directory named after the wheel's SHA-256, with hash-locked dependencies and a CycloneDX SBOM, so switching back is a matter of pointing the service at the previous directory.
 
-One command installs it, or upgrades it with an automatic rollback: `sudo ./install.py` in the release's install bundle, online or offline. `install.py zulip` then connects Zulip and finds the channel and user IDs by itself. See [Install: quick install](docs/INSTALL.md#quick-install). Connecting OpenCode on a new host is not packaged yet: no released tool writes the first conversation's runtime manifest ([Install: OpenCode](docs/INSTALL.md#opencode)).
+One command installs it, or upgrades it with an automatic rollback: `sudo ./install.py` in the release's install bundle, online or offline. `install.py zulip` then connects Zulip and finds the channel and user IDs by itself. See [Install: quick install](docs/INSTALL.md#quick-install), or the same steps as a web page: [install guide on the project site](https://jasoncheng7115.github.io/jt-oz-bridge/install.html). On a bridge already connected to OpenCode, `install.py project <id>` adds a project, or turns on new conversations, subagents or `!compact` for one, in one go. Connecting OpenCode on a new host is not packaged yet: no released tool writes the first conversation's runtime manifest ([Install: OpenCode](docs/INSTALL.md#opencode)).
 
 | Guide | Contents |
 |---|---|

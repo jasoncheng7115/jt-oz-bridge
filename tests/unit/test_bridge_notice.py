@@ -313,6 +313,31 @@ def test_a_plugin_update_is_named_and_its_policy_refusal_wins(tmp_path):
     assert "稽核外掛" in text and "audit plugin" in text
 
 
+def test_a_plugin_notice_names_the_file_and_the_command_that_approves_it(tmp_path):
+    plugin = tmp_path / "jt-audit.js"
+    plugin.write_text("updated bytes")
+    config = {
+        "opencode_backends": [
+            {"observer_plugins": [{"id": "audit", "path": str(plugin), "sha256": "0" * 64}]}
+        ]
+    }
+    paths = module.changed_plugins(config, "path")
+    assert paths == [str(plugin)]
+    text = module.notice(
+        "plugin_changed", "native_project_policy_changed_or_unqualified", None, paths
+    )
+    command = "`sudo /opt/jt-oz-bridge/install.py approve-plugin`"
+    # Both languages say what to do; the path is named; the reason code stays last.
+    assert text.count(command) == 2
+    assert f"外掛 / Plugin: `{plugin}`" in text
+    assert text.endswith("`native_project_policy_changed_or_unqualified`")
+    # Only a plain path is shown; anything else in the configuration never reaches Zulip.
+    odd = module.notice("plugin_changed", None, None, ["/etc/x`<b>.js", "relative.js"])
+    assert odd.count("外掛 / Plugin: `?`") == 2 and "<b>" not in odd
+    # Other notices do not name plugins.
+    assert "Plugin:" not in module.notice("policy_changed", None, None, paths)
+
+
 standby_spec = importlib.util.spec_from_file_location(
     "bridge_standby", ROOT / "ops/server/bridge_standby.py"
 )

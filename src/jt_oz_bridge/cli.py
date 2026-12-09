@@ -83,7 +83,7 @@ def main() -> None:
     review = sub.add_parser("complete-restore")
     review.add_argument("--backup-id", required=True)
     args = parser.parse_args()
-    if args.command in {None, "sessions", "session", "doctor"}:
+    if args.command in {None, "sessions", "session", "doctor", "topics", "access"}:
         inspection_main(args)
         return
     os.umask(0o077)

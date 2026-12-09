@@ -143,22 +143,38 @@ def _observer(backend_id: str, record: dict[str, Any]) -> bool:
         }
         if record != expected:
             continue
-        try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        except OSError:
-            return False
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                return False
-            content = os.read(fd, OBSERVER_PLUGIN_LIMIT + 1)
-        except OSError:
-            return False
-        finally:
-            os.close(fd)
-        return (
-            len(content) <= OBSERVER_PLUGIN_LIMIT and hashlib.sha256(content).hexdigest() == sha256
-        )
+        return _approved_bytes(path, sha256)
     return False
+
+
+def _approved_bytes(path: str, sha256: str) -> bool:
+    """The file, opened without following symlinks, still has exactly the approved bytes."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        content = os.read(fd, OBSERVER_PLUGIN_LIMIT + 1)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return len(content) <= OBSERVER_PLUGIN_LIMIT and hashlib.sha256(content).hexdigest() == sha256
+
+
+def changed_observer_plugins(backend_id: str) -> list[tuple[str, str]]:
+    """Approved plugins (id, path) whose file no longer has the approved bytes.
+
+    Only to tell the operator what to review; such a plugin stays in the facts and
+    is refused as drift exactly as before.
+    """
+    return [
+        (plugin_id, path)
+        for plugin_id, path, sha256 in _OBSERVERS.get(backend_id, ())
+        if not _approved_bytes(path, sha256)
+    ]
 
 
 def rules(value: Any) -> list[dict[str, str]]:

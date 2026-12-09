@@ -77,10 +77,13 @@ def association_current(
 ) -> bool:
     now = time.monotonic()
     try:
+        # Bound the lifetime with the producer's own `observed_at + 5`: just below
+        # a power of two the clock's rounding makes `expires_at - observed_at`
+        # come out a hair over 5 for an honest five-second witness.
         return bool(
             provider is not None
             and witness.observed_at <= now < witness.expires_at
-            and 0 < witness.expires_at - witness.observed_at <= 5
+            and witness.observed_at < witness.expires_at <= witness.observed_at + 5
             and provider.current(witness) is True
         )
     except Exception:

@@ -7,7 +7,7 @@
 <p align="center"><strong>チャットから AI コーディングエージェントと対話する。<br>OpenCode × Zulip、すべて自前のインフラでセルフホスト。</strong></p>
 
 <p align="center">
-  <img src="docs/assets/status-preview.svg" alt="開発プレビュー：0.1.4" height="24">
+  <img src="docs/assets/status-preview.svg" alt="開発プレビュー：0.1.5" height="24">
   <img src="docs/assets/runtime-python.svg" alt="Python 3.13" height="24">
   <a href="LICENSE"><img src="docs/assets/license-gpl3.svg" alt="GPL-3.0" height="24"></a>
   <img src="docs/assets/deployment-self-hosted.svg" alt="セルフホスト" height="24">
@@ -21,7 +21,7 @@ Zulip、ブリッジ、OpenCode、モデルサーバーはすべて自前の機�
 
 [特長](#jt-oz-bridge-を使う理由) · [アーキテクチャ](#全体の構成) · [コマンド](#チャットコマンド) · [インストール](#インストールアップグレードアンインストール) · [セキュリティ](#セキュリティモデル) · [開発](#開発クイックスタート) · [テスト](#テストとリリースゲート) · [ドキュメント](#ドキュメント) · [ライセンス](#ライセンス)
 
-> **ステータス：開発プレビュー `0.1.4`。**  
+> **ステータス：開発プレビュー `0.1.5`。**  
 > 本番向けの完成版リリースではありません。コアのルーティング、永続化、セキュリティ境界には大規模な自動テストがあり、フローの一部は実際の OpenCode サーバーと Zulip 組織で確認済みです。ただし、実際の利用者によるエンドツーエンドの受け入れと、公式 iOS／Android アプリでの受け入れは**完了していません**。今後も変更が入る前提で、まずは使い捨てのプロジェクトでお試しください。
 
 ---
@@ -60,7 +60,7 @@ flowchart LR
 |---|---|
 | `jt-oz-bridge serve` | ブリッジ本体。Zulip のイベントを受け取り、認可を確認し、OpenCode API を呼び出して結果を届けます。ヘルスチェック、レディネスチェック、任意の管理画面はループバック（`127.0.0.1:8765`）でのみ待ち受けます。 |
 | ブリッジのデータベース | 専用の SQLite データベース（PostgreSQL 対応は開発中）。メッセージのペイロードはアプリケーション層で暗号化します。OpenCode 自身のデータベースは一切開きません。 |
-| `jt-oz-bridge observe-serve` | OpenCode ホスト上の `jt-oz-bridge sessions` と `doctor` のための、任意の読み取り専用ローカルオブザーバー。 |
+| `jt-oz-bridge observe-serve` | OpenCode ホスト上の `jt-oz-bridge sessions`、`topics`、`access`、`doctor` のための、任意の読み取り専用ローカルオブザーバー。 |
 | オーナー／ディレクトリ補助サービス | OpenCode のアカウントで動く標準ライブラリだけの小さなサービス。OpenCode のデータを読まずに、どのプロセス、データセット、プロジェクトディレクトリが本物かを証明します。 |
 | 停止通知ユニット | 任意の systemd ユニット。ブリッジが停止したときと復帰したときに Zulip へ 1 回ずつ通知します。 |
 
@@ -118,7 +118,7 @@ OpenCode は非公開のままです。ブリッジの起動、停止、アッ�
 
 ブリッジは Linux（systemd）上で、既存の OpenCode サーバーと並べて、専用の非 root ユーザーとして動作します。各リリースは wheel の SHA-256 を名前にした専用ディレクトリに並べてインストールされ、依存パッケージはハッシュで固定され、CycloneDX SBOM が付きます。前のバージョンへ戻すときは、サービスを前のディレクトリに向け直すだけです。
 
-インストールも、失敗時の自動ロールバック付きのアップグレードも、リリースのインストールバンドルで `sudo ./install.py` を実行するだけです。オンラインでもオフラインでも使えます。続けて `install.py zulip` で Zulip を接続すれば、チャンネルとユーザーの ID は自動で調べます。[インストール：クイックインストール](docs/INSTALL_ja.md#クイックインストール)を参照してください。新しいホストでの OpenCode の接続はまだツール化されていません。最初の会話のランタイムマニフェストを書き出すツールがまだリリースされていないためです（[インストール：OpenCode](docs/INSTALL_ja.md#opencode)）。
+インストールも、失敗時の自動ロールバック付きのアップグレードも、リリースのインストールバンドルで `sudo ./install.py` を実行するだけです。オンラインでもオフラインでも使えます。続けて `install.py zulip` で Zulip を接続すれば、チャンネルとユーザーの ID は自動で調べます。[インストール：クイックインストール](docs/INSTALL_ja.md#クイックインストール)、または同じ手順の Web ページ版[プロジェクトサイトのインストールガイド](https://jasoncheng7115.github.io/jt-oz-bridge/ja/install.html)を参照してください。すでに OpenCode に接続しているブリッジでは、`install.py project <id>` でプロジェクトの追加や、新しい会話、サブエージェント、`!compact` の有効化を一度に行えます。新しいホストでの OpenCode の接続はまだツール化されていません。最初の会話のランタイムマニフェストを書き出すツールがまだリリースされていないためです（[インストール：OpenCode](docs/INSTALL_ja.md#opencode)）。
 
 | ガイド | 内容 |
 |---|---|

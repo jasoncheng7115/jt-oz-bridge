@@ -4,6 +4,22 @@
 
 版本號遵循 [語意化版本](https://semver.org/lang/zh-TW/)。1.0.0 之前，次版本可能變更設定或行為；說明會寫出如何升級。
 
+## 0.1.5
+
+- `sudo /opt/jt-oz-bridge/install.py status` 用白話說明 Bridge 是否正常：使用中的版本與 `rollback` 會退回哪一版、服務與 `/readyz`、OpenCode 是否有回應、Zulip 是否設定好、已核准的外掛是否仍相符、各專案開了哪些功能、有多少工作在等、最近一小時 journal 代碼的意思以及是否正常、剩餘磁碟空間。每個問題後面都附下一步要執行的指令。它不做任何變更，絕不印出秘密、位址或 email；一切正常時結束碼為 0，需要處理時為 4，`--json` 給程式用一個物件。
+- `sudo /opt/jt-oz-bridge/install.py settings` 用白話列出設定：Zulip 頻道與允許的人（只列 ID）、OpenCode 伺服器與核准的外掛、專案、runtime 功能、時區、資料保留多久與各項上限。不會顯示任何位址、email、工作目錄路徑或秘密。在終端機上可以依編號修改常用設定；`--set KEY=VALUE` 可在腳本裡做同樣的事，`--plan` 只顯示變更。它只改預設語言、時區、三種保留期間與 runtime 功能（任何功能都能關；能開的只有定時提示與 Zulip 寫法提示，這兩項不需要另外驗證）。其他項目一律拒絕，並說明該用什麼。每次變更都由已安裝的版本驗證，原本的檔案保留為 `config.toml.<時間>`，先重啟 Bridge 再啟動 observer；Bridge 沒有恢復時會放回原本的檔案。
+- 安裝指南也放上專案網站成為獨立一頁，有英文、繁體中文與日文：開始之前的檢查清單、附可複製指令與每一步會看到什麼的編號步驟、連接 Zulip、加入專案、核准變更過的外掛、`topics` 與 `access`、升級與退回、離線主機與疑難排解。
+- `install.py` 可以用英文、繁體中文或日文說明：依 `--lang en|zh-TW|ja`，否則依 `JTOZ_LANG` 或系統語系（`LC_ALL`、`LC_MESSAGES`、`LANG`）。步驟、提問、拒絕原因、`status` 與 `settings` 都會翻譯，也包括每個 journal 代碼的意思；指令、設定鍵、ID 與代碼名稱維持原樣，外掛檔案照原始內容逐位元組顯示，`status --json` 維持英文。
+- 橋接只保存 Zulip 的 ID；`install.py status` 與 `settings` 現在會在 ID 旁顯示名稱，新的 `install.py topics` 與 `access` 則把 observer 的清單加上名稱列出（不列目錄與位址）。名稱用 bot 的金鑰唯讀向設定的 Zulip 伺服器查詢：只取人的全名與頻道名稱，絕不取 email，並去掉控制字元與文字方向字元。Zulip 幾秒內沒有回應時只列 ID 並附一行說明；加 `--no-names` 就不查詢。
+- OpenCode 外掛變更後，用 `sudo /opt/jt-oz-bridge/install.py approve-plugin` 讓橋接恢復。
+  - 它會完整列出每個檔案內容與核准時不同的已核准外掛，以及放在旁邊的新外掛檔，並附上與上次核准時保留副本的差異。
+  - 你要在終端機上輸入新 sha256 的開頭才算核准。接著它寫入新的雜湊、驗證設定、保留原本的設定並重新啟動橋接（`/readyz` 之後才啟動 observer）。橋接沒有恢復時會放回原本的設定。
+  - `--plan` 只顯示、不變更。它不碰 OpenCode 也不改外掛檔；沒人核准過的外掛內容，橋接照樣拒絕。
+- 已核准的外掛變更時，橋接的記錄與 Zulip 的停止通知會寫出外掛檔案，並說明要先閱讀再執行 `approve-plugin`。
+- 加入專案或替專案開啟更多功能，只要一個指令：`sudo ./install.py project <id>` 依文件順序執行該版本自己的納管工具（加上 `--new-conversations`、`--subagents` 或 `--compact` 時還有資格工具），把所有結果合併成一份 runtime manifest，用該版本自己的載入器檢查後，在一個短時段內切換；任何一步失敗都會放回原本的檔案。`--plan` 會先列出每一步。會建立永久對話或送出 operator 提示的步驟，在只用 GET 的 plan 之後會先停下，並印出表示同意要加的參數；已完成的步驟會保留，下次執行從停下處繼續。橋接還沒有 runtime manifest 時它會拒絕執行；它不會自己壓縮對話，也不會重啟 OpenCode 或開啟它的資料庫。
+- OpenCode 主機上多了兩個唯讀指令。`jt-oz-bridge topics` 列出 Zulip 頻道與話題，以及各自綁定的對話、專案、狀態、是否暫停、待處理工作與最近活動（`--channel`、`--project`、`--all`）。`jt-oz-bridge access` 列出誰可以使用 Bridge：允許的人與頻道、每個人在各專案的角色，以及每個專案是否開了開新對話、子 agent、`!compact`、檔案回傳與排程，Bridge 可以請 OpenCode 做哪些操作。兩者都只讀 Bridge 自己的紀錄與審閱過的檔案，顯示 ID 而不是名稱，絕不印出 email；observer 需隨新版本重新啟動。
+- 修正：主機開機時間落在 2 的次方（1024 秒、2048 秒……）前五秒內時，從 Zulip 送來的附件可能因浮點捨入，讓正好五秒的檢查讀成略超過五秒，而被以 `original_message_upload_association_not_current` 拒絕。五秒的上限本身不變。
+
 ## 0.1.4
 
 - 從話題選單（或不帶標題的 `!new`）開的新對話，會用話題名稱當標題；回覆和之後的選單都顯示這個名稱，不再顯示 `ses_jtoz_…` 這類編號。仍沒有標題的對話顯示「未命名」。

@@ -7,18 +7,21 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from types import MappingProxyType
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import func, select
 
 from jt_oz_bridge.adapters.opencode.inspection import V2SessionInspection
 from jt_oz_bridge.domain.control import ExecutionState
 from jt_oz_bridge.domain.inspection import (
+    InspectionAccess,
     InspectionBinding,
     InspectionClock,
     InspectionCounts,
     InspectionCoverage,
+    InspectionGrant,
     InspectionIssue,
+    InspectionListingResponse,
     InspectionProtocolQuery,
     InspectionProtocolResponse,
     InspectionQuery,
@@ -28,6 +31,7 @@ from jt_oz_bridge.domain.inspection import (
     InspectionRuntimeMode,
     InspectionSession,
     InspectionSessionV2,
+    InspectionTopic,
     bounded_inspection_issues,
     fresh_inspection_response,
     unknown_inspection_row,
@@ -41,7 +45,7 @@ from jt_oz_bridge.domain.runtime_readiness import (
 )
 from jt_oz_bridge.storage.control_models import Binding, EnrolledBackend, EnrolledProject
 from jt_oz_bridge.storage.database import Database
-from jt_oz_bridge.storage.models import Action, Delivery, WorkerLease
+from jt_oz_bridge.storage.models import Action, Delivery, Grant, WorkerLease
 
 BUSY = frozenset(
     {
@@ -95,6 +99,7 @@ class LocalSessionInspector:
         runtime_scopes: Mapping[str, InspectionRuntimeScope] | None = None,
         runtime_snapshot: Callable[[ConsumerLeaseObservation, bool], Awaitable[RuntimeModeSnapshot]]
         | None = None,
+        access: InspectionAccess | None = None,
     ) -> None:
         if (
             not backends
@@ -115,6 +120,8 @@ class LocalSessionInspector:
         self.runtime_references = runtime_references
         self.runtime_scopes = MappingProxyType(dict(runtime_scopes or {}))
         self.runtime_snapshot = runtime_snapshot
+        # Static summary of reviewed configuration; grants are read per query.
+        self.access = access
         self._gate = asyncio.Lock()
 
     async def local_metadata(
@@ -158,52 +165,7 @@ class LocalSessionInspector:
                     )
                 ).all()
             }
-            ids = [b.id for b in bindings]
-            actions = (
-                (
-                    await session.execute(
-                        select(Action.binding_id, Action.state, func.count())
-                        .where(Action.binding_id.in_(ids))
-                        .group_by(Action.binding_id, Action.state)
-                    )
-                ).all()
-                if ids
-                else []
-            )
-            deliveries = (
-                (
-                    await session.execute(
-                        select(Delivery.binding_id, Delivery.state, func.count())
-                        .where(Delivery.binding_id.in_(ids))
-                        .group_by(Delivery.binding_id, Delivery.state)
-                    )
-                ).all()
-                if ids
-                else []
-            )
-        counts: dict[str, dict[str, int]] = {}
-        for identity, state, count in actions:
-            key = (
-                state
-                if state in {"queued", "held", "ambiguous"}
-                else "active"
-                if state in {"dispatching", "admitted", "running"}
-                else "failed"
-                if state in {"failed", "rejected"}
-                else None
-            )
-            if key is not None:
-                counts.setdefault(identity, {})[key] = counts.get(identity, {}).get(key, 0) + count
-        for identity, state, count in deliveries:
-            key = (
-                "pending_delivery"
-                if state in {"pending", "held", "sending", "ambiguous"}
-                else "failed_delivery"
-                if state in {"failed", "rejected"}
-                else None
-            )
-            if key is not None:
-                counts.setdefault(identity, {})[key] = counts.get(identity, {}).get(key, 0) + count
+            counts = await self._binding_counts(session, [b.id for b in bindings])
         result = []
         for row in rows:
             associated = []
@@ -233,27 +195,8 @@ class LocalSessionInspector:
                     and project.canonical_directory == row.directory
                     and expected == (row.backend_id, row.native_project_id, row.directory)
                 )
-                binding_state: Literal["active_record", "creating", "stale", "inactive"] = (
-                    "active_record"
-                    if binding.state == "active" and valid
-                    else "creating"
-                    if binding.state == "creating" and valid
-                    else "inactive"
-                    if binding.state not in {"active", "creating"}
-                    else "stale"
-                )
-                origin = self.realm_origins.get(binding.realm_id)
-                link = (
-                    (
-                        origin
-                        + "/#narrow/channel/"
-                        + str(binding.channel_id)
-                        + "/near/"
-                        + str(binding.anchor_message_id)
-                    )
-                    if origin and binding.anchor_message_id and binding.anchor_message_id > 0
-                    else None
-                )
+                binding_state = self._binding_state(binding, valid)
+                link = self._conversation_url(binding)
                 associated.append(
                     InspectionBinding(
                         binding_id=binding.id,
@@ -281,6 +224,190 @@ class LocalSessionInspector:
                 )
             )
         return result, current
+
+    @staticmethod
+    async def _binding_counts(session: Any, ids: list[str]) -> dict[str, dict[str, int]]:
+        """Grouped states only; no payload column is ever selected."""
+        counts: dict[str, dict[str, int]] = {}
+        if not ids:
+            return counts
+        actions = (
+            await session.execute(
+                select(Action.binding_id, Action.state, func.count())
+                .where(Action.binding_id.in_(ids))
+                .group_by(Action.binding_id, Action.state)
+            )
+        ).all()
+        deliveries = (
+            await session.execute(
+                select(Delivery.binding_id, Delivery.state, func.count())
+                .where(Delivery.binding_id.in_(ids))
+                .group_by(Delivery.binding_id, Delivery.state)
+            )
+        ).all()
+        for identity, state, count in actions:
+            key = (
+                state
+                if state in {"queued", "held", "ambiguous"}
+                else "active"
+                if state in {"dispatching", "admitted", "running"}
+                else "failed"
+                if state in {"failed", "rejected"}
+                else None
+            )
+            if key is not None:
+                counts.setdefault(identity, {})[key] = counts.get(identity, {}).get(key, 0) + count
+        for identity, state, count in deliveries:
+            key = (
+                "pending_delivery"
+                if state in {"pending", "held", "sending", "ambiguous"}
+                else "failed_delivery"
+                if state in {"failed", "rejected"}
+                else None
+            )
+            if key is not None:
+                counts.setdefault(identity, {})[key] = counts.get(identity, {}).get(key, 0) + count
+        return counts
+
+    @staticmethod
+    def _binding_state(
+        binding: Binding, valid: bool
+    ) -> Literal["active_record", "creating", "stale", "inactive"]:
+        return (
+            "active_record"
+            if binding.state == "active" and valid
+            else "creating"
+            if binding.state == "creating" and valid
+            else "inactive"
+            if binding.state not in {"active", "creating"}
+            else "stale"
+        )
+
+    def _conversation_url(self, binding: Binding) -> str | None:
+        origin = self.realm_origins.get(binding.realm_id)
+        if not origin or not binding.anchor_message_id or binding.anchor_message_id <= 0:
+            return None
+        return (
+            origin
+            + "/#narrow/channel/"
+            + str(binding.channel_id)
+            + "/near/"
+            + str(binding.anchor_message_id)
+        )
+
+    async def _topics(self, project_id: str | None) -> tuple[InspectionTopic, ...]:
+        """Every Binding record of the observed backends, from the Bridge database only.
+
+        Without a Native row this checks the recorded identity against the
+        enrolled backend and project; `active_record` is still not access proof.
+        """
+        async with self.db.sessions() as session:
+            statement = select(Binding).where(Binding.backend_id.in_(self.backends))
+            if project_id is not None:
+                statement = statement.where(Binding.project_id == project_id)
+            bindings = list(
+                (
+                    await session.scalars(
+                        statement.order_by(Binding.channel_id, Binding.topic, Binding.id).limit(
+                            1001
+                        )
+                    )
+                ).all()
+            )
+            if len(bindings) > 1000:
+                raise ValueError("inspection_binding_capacity")
+            projects = {
+                p.id: p
+                for p in (
+                    await session.scalars(
+                        select(EnrolledProject).where(
+                            EnrolledProject.id.in_({b.project_id for b in bindings})
+                        )
+                    )
+                ).all()
+            }
+            backends = {
+                b.id: b
+                for b in (
+                    await session.scalars(
+                        select(EnrolledBackend).where(EnrolledBackend.id.in_(self.backends))
+                    )
+                ).all()
+            }
+            ids = [b.id for b in bindings]
+            counts = await self._binding_counts(session, ids)
+            activity: dict[str, float] = {}
+            if ids:
+                for model in (Action, Delivery):
+                    for identity, latest in (
+                        await session.execute(
+                            select(model.binding_id, func.max(model.created_at))
+                            .where(model.binding_id.in_(ids))
+                            .group_by(model.binding_id)
+                        )
+                    ).all():
+                        if isinstance(latest, (int, float)) and math.isfinite(latest):
+                            activity[identity] = max(activity.get(identity, 0.0), float(latest))
+        result = []
+        for binding in bindings:
+            project, backend = projects.get(binding.project_id), backends.get(binding.backend_id)
+            expected = self.projects.get(binding.project_id)
+            valid = bool(
+                project
+                and project.enabled
+                and backend
+                and backend.enabled
+                and backend.verified
+                and backend.identity == binding.backend_identity
+                and backend.contract_hash == self.backends[binding.backend_id].contract_sha256
+                and project.backend_id == binding.backend_id
+                and project.realm_id == binding.realm_id
+                and project.canonical_directory == binding.canonical_directory
+                and expected is not None
+                and (expected[0], expected[2]) == (binding.backend_id, binding.canonical_directory)
+            )
+            created = binding.created_at
+            result.append(
+                InspectionTopic(
+                    binding_id=binding.id,
+                    realm_id=binding.realm_id,
+                    channel_id=binding.channel_id,
+                    topic=binding.topic,
+                    project_id=binding.project_id,
+                    backend_id=binding.backend_id,
+                    session_id=binding.session_id,
+                    title=binding.title,
+                    revision=binding.revision,
+                    state=self._binding_state(binding, valid),
+                    paused=binding.dispatch_paused,
+                    conversation_url=self._conversation_url(binding),
+                    counts=InspectionCounts(**counts.get(binding.id, {})),
+                    created_at=float(created)
+                    if isinstance(created, (int, float)) and math.isfinite(created) and created >= 0
+                    else None,
+                    last_activity_at=activity.get(binding.id),
+                )
+            )
+        return tuple(result)
+
+    async def _grants(self, project_id: str | None) -> tuple[InspectionGrant, ...]:
+        assert self.access is not None
+        async with self.db.sessions() as session:
+            statement = select(Grant.user_id, Grant.project_id, Grant.role).where(
+                Grant.realm_id == self.access.realm_id, Grant.active.is_(True)
+            )
+            if project_id is not None:
+                statement = statement.where(Grant.project_id == project_id)
+            rows = (await session.execute(statement.limit(5001))).all()
+        if len(rows) > 5000:
+            raise ValueError("inspection_grant_capacity")
+        roles: dict[tuple[int, str], set[str]] = {}
+        for user_id, project, role in rows:
+            roles.setdefault((int(user_id), str(project)), set()).add(str(role))
+        return tuple(
+            InspectionGrant(user_id=user_id, project_id=project, roles=tuple(sorted(values)))
+            for (user_id, project), values in sorted(roles.items())
+        )
 
     async def query(self, query: InspectionProtocolQuery) -> InspectionProtocolResponse:
         # Concurrent local processes share one bounded observer workload. A
@@ -728,6 +855,54 @@ class LocalSessionInspector:
             issues.append(InspectionIssue(code="bridge_unavailable"))
         if (not ready or not lease) and not issues:
             issues.append(InspectionIssue(code="bridge_unavailable"))
+        if query.command in {"topics", "access"}:
+            # Bridge records and reviewed configuration only: no Native or Zulip call.
+            topics: tuple[InspectionTopic, ...] = ()
+            access = None
+            try:
+                if query.command == "topics":
+                    topics = tuple(
+                        t for t in await self._topics(query.project_id) if t.backend_id in selected
+                    )
+                elif self.access is None:
+                    return InspectionListingResponse(
+                        status="error",
+                        observed_at=observed,
+                        issues=(InspectionIssue(code="scope_unavailable"),),
+                    )
+                else:
+                    access = self.access.model_copy(
+                        update={
+                            "grants": await self._grants(query.project_id),
+                            "projects": tuple(
+                                p
+                                for p in self.access.projects
+                                if p.backend_id in selected
+                                and (query.project_id is None or p.project_id == query.project_id)
+                            ),
+                        }
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                if not any(i.code == "bridge_unavailable" for i in issues):
+                    issues.append(InspectionIssue(code="bridge_unavailable"))
+                return InspectionListingResponse(
+                    status="error",
+                    observed_at=observed,
+                    bridge_ready=ready,
+                    bridge_lease_current=lease,
+                    issues=tuple(issues),
+                )
+            return InspectionListingResponse(
+                status="partial" if issues else "ok",
+                observed_at=observed,
+                bridge_ready=ready,
+                bridge_lease_current=lease,
+                issues=tuple(issues),
+                topics=topics,
+                access=access,
+            )
         if query.command == "doctor":
             for backend_id, backend in selected.items():
                 try:

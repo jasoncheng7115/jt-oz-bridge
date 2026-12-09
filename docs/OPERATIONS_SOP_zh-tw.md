@@ -2,7 +2,7 @@
 
 [English](OPERATIONS_SOP.md) · [安裝](INSTALL_zh-tw.md) · [升級](UPGRADE_zh-tw.md) · [測試](TESTING_zh-tw.md)
 
-說明如何在已有 OpenCode 的 Linux 主機上執行 jt-oz-bridge。路徑都是預設值：設定在 `/etc/jt-oz-bridge`，狀態在 `/var/lib/jt-oz-bridge/service`，版本在 `/opt/jt-oz-bridge/releases/<wheel-sha256>`。這是開發版（0.1.4），尚無正式發行；照這些步驟做，本身並不代表部署已可正式上線。
+說明如何在已有 OpenCode 的 Linux 主機上執行 jt-oz-bridge。路徑都是預設值：設定在 `/etc/jt-oz-bridge`，狀態在 `/var/lib/jt-oz-bridge/service`，版本在 `/opt/jt-oz-bridge/releases/<wheel-sha256>`。這是開發版（0.1.5），尚無正式發行；照這些步驟做，本身並不代表部署已可正式上線。
 
 ## 永遠適用的規則
 
@@ -79,7 +79,26 @@ runuser -u <服務帳號> -- "$R/venv/bin/jt-oz-bridge" --config /etc/jt-oz-brid
 
 ## 納管專案
 
-用選定版本的 Python 以 root 執行 `ops/server/onboard_root.py`。它用唯讀請求和受控測試檔，在這台主機上證明一個既有對話，並把它加進橋接已有的 runtime manifest；它不會寫出第一份 manifest。它不開 OpenCode 資料庫，也不重啟 OpenCode。
+在現役版本解開的套件包目錄裡，一個指令就能完成：
+
+```sh
+sudo ./install.py project <專案 ID> --session <ses_...> --directory <工作目錄> \
+    --native-project <OpenCode 專案 ID> --plan      # 列出每一步，不做任何變更
+sudo ./install.py project <專案 ID> --session <ses_...> --directory <工作目錄> \
+    --native-project <OpenCode 專案 ID>
+```
+
+它依序執行下面的步驟：probe 時另起一個私有目錄 helper，probe 失敗也照樣跑 `cleanup`。接著用該版本自己的載入器和 `validate` 檢查新的 manifest，再於一個短時段內啟用：停 observer 和 Bridge、備份資料庫、安裝新的 helper 設定並只重啟目錄 helper、執行 `enroll-runtime`、安裝新的 `config.toml` 和 `local-observer.json`、啟動 Bridge、等 `/readyz` 就緒、再啟動 observer 並觀察。切換後任何一步失敗，都會放回原本的檔案，再用同樣順序重啟。原本的檔案留在 `/var/backups/jt-oz-bridge/pre-project-<tag>-<時間>-files`，資料庫備份就在旁邊。橋接還沒有 runtime manifest 時，它會拒絕執行：第一個專案需要的 bootstrap 工具還沒發布。
+
+同一個指令也能替已連上的專案開啟更多功能，所有結果都會合併進同一份 runtime manifest：
+
+- `--new-conversations --permissions rules.json` 執行 `certify_creation.py`（見[下方](#開放專案開新對話)）。`rules.json` 是新對話的權限規則，通常就是該 agent 自己的規則。
+- `--subagents --lineage-target <ses_...>` 在一個拋棄式對話上執行 `certify_lineage.py`（見[下方](#開放子代理樹狀-lineage)）。
+- `--compact --compact-evidence <檔案>` 替 `!compact` 加一筆 `compaction_projects`（見 `docs/SESSION_LIFECYCLE_zh-tw.md`）。這個檔案是在這台 OpenCode 的**拋棄式**對話上實際觀察到的一次壓縮；指令本身不會壓縮任何東西，runtime 不接受的檔案它也會拒絕。
+
+會建立永久對話或送出 operator 提示的步驟，在只用 GET 的 plan 之後會先停下，並印出要補上的參數（plan 的 checksum 和確認旗標）；加上後再執行一次即可。已完成的步驟記在 `--tag` 底下，再執行會從停下的地方繼續。`--stage-only` 只在 `/etc/jt-oz-bridge/runtime-project-<tag>/` 建好並檢查所有檔案，不做切換。
+
+若要手動進行，用選定版本的 Python 以 root 執行 `ops/server/onboard_root.py`。它用唯讀請求和受控測試檔，在這台主機上證明一個既有對話，並把它加進橋接已有的 runtime manifest；它不會寫出第一份 manifest。它不開 OpenCode 資料庫，也不重啟 OpenCode。
 
 spec 檔要寫 `tag`、`release`、`project_id`、`directory`、`session_id`、`native_project_id` 和 `probe_socket`。
 
@@ -111,6 +130,8 @@ runuser -u <服務帳號> -- <版本>/venv/bin/jt-oz-bridge --config <封存的�
 1. 把那筆加進新的 runtime manifest，並在同一 backend 每個 Root 的 `verified_operations` 加上 `session.create` 與 `session.get`。
 2. 複製 config 指向它，設 `session_creation_enabled = true`；複製 observer 檔並更新 `runtime_enrollment_sha256`。
 3. 以服務帳號驗證副本，再像切換版本一樣在短時間內切換；保留舊 config 與 observer 檔，回滾時一併還原。
+
+`install.py project <專案 ID> --new-conversations --permissions rules.json` 會先跑 `plan`、停下等你確認，再跑 `certify` 並替你完成第 1～3 步（見[納管專案](#納管專案)）。
 
 新對話的規則與來源對話相同、且專案沒有已儲存的永久允許時，可以用 `!files` 與 `!file`。照上面做法照抄 agent 自己的規則就符合。
 
@@ -163,7 +184,7 @@ $PY certify_generated.py stage   --spec spec.json   # 不送任何 OpenCode 請�
 
 ## 開放子代理（樹狀 lineage）
 
-只有 leaf 資格的 Root，一旦它的 agent 啟動子代理，就拒絕所有工作（`leaf_descendants_require_qualification`）。[`certify_lineage.py`](../ops/server/certify_lineage.py) 產生經 operator 審閱的 `installed-original-lineage-resource-observation-v1` 文件（`qualification_scope: "tree"`），並備妥把一個已納管 Root 切到樹狀 provider 的 `adoption_projects` 項目（見明確 runtime pin）。以 root 用所選版本的 Python 逐步執行：
+只有 leaf 資格的 Root，一旦它的 agent 啟動子代理，就拒絕所有工作（`leaf_descendants_require_qualification`）。[`certify_lineage.py`](../ops/server/certify_lineage.py) 產生經 operator 審閱的 `installed-original-lineage-resource-observation-v1` 文件（`qualification_scope: "tree"`），並備妥把一個已納管 Root 切到樹狀 provider 的 `adoption_projects` 項目（見明確 runtime pin）。`install.py project <專案 ID> --subagents --lineage-target <ses_...>` 會跑這三步，在 `certify` 前停下等你確認，再做切換（見[納管專案](#納管專案)）。若要手動進行，以 root 用所選版本的 Python 逐步執行：
 
 ```sh
 $PY certify_lineage.py plan    --spec spec.json   # 只有 GET，不寫任何檔
@@ -183,6 +204,56 @@ $PY certify_lineage.py stage   --spec spec.json   # 只有 GET，之後寫出 st
 ## 評估 OpenCode 升級
 
 不要就地升級 OpenCode。Bridge 綁定確切版本，其他一律拒絕。先執行 `check_native_upgrade.py`，再照[升級](UPGRADE_zh-tw.md)。結果乾淨也只代表知道要重新驗證什麼。
+
+## 設定
+
+```sh
+sudo /opt/jt-oz-bridge/install.py settings                       # 顯示；在終端機上可依編號修改
+sudo /opt/jt-oz-bridge/install.py settings --set retention.finalized_payload_days=14 --plan
+sudo /opt/jt-oz-bridge/install.py settings --set i18n.default_timezone=Asia/Taipei
+```
+
+- **會顯示什麼。** 用白話列出設定：Zulip 頻道與允許的人（只列 ID）、OpenCode 伺服器與核准的外掛、專案、runtime 功能、時區、資料保留多久、配額與上限。不會顯示任何位址、email、工作目錄路徑或秘密。
+- **名稱。** ID 旁會顯示 Zulip 提供的名稱（人的全名、頻道名稱，絕不含 email），用 bot 的金鑰唯讀查詢；`sudo /opt/jt-oz-bridge/install.py topics` 和 `access` 也會替 observer 的清單加上名稱。加 `--no-names` 只列 ID。
+- **可以改什麼。** 只有下列幾項，每項都會檢查允許的值：
+
+  | 鍵 | 意思 | 允許的值 |
+  |---|---|---|
+  | `zulip.default_locale` | 不知道對方語言時，Bridge 訊息用的語言 | `en`、`zh-TW` |
+  | `i18n.default_timezone` | 排程用的時區 | 時區名稱，例如 `Asia/Taipei` |
+  | `retention.finalized_payload_days` | 已完成回覆的文字保留天數 | 1–365 |
+  | `retention.temporary_artifact_days` | 上傳與回傳檔案保留天數 | 1–365 |
+  | `retention.audit_metadata_days` | 稽核紀錄保留天數 | 30–3650 |
+  | `runtime.prompt_schedules_enabled`、`runtime.zulip_format_instructions_enabled` | 定時提示；請 AI 用適合 Zulip 的寫法 | 開或關 |
+  | 其他所有 `runtime.*_enabled` 功能 | 鏡像、預覽、檔案回傳、檔案選單、開新對話、fork 話題、Git | 只能關：要開需先完成該功能的驗證（見上方各節或 `install.py project`） |
+
+- **會做什麼。** 先列出每項變更的舊值 → 新值（`--plan` 到此為止）。在終端機上沒加 `--set` 時，要輸入 `yes` 才會套用。接著用已安裝的版本驗證、把原本的檔案保留為 `config.toml.<時間>`、停止 observer、重新啟動 Bridge、等到 `/readyz` 再啟動 observer；Bridge 沒有恢復時放回原本的檔案。原本停著的 Bridge 維持停止。絕不重啟 OpenCode。
+- **會拒絕什麼。** 其他所有項目，並說明該用什麼：Zulip 連線（`install.py zulip`）、外掛核准（`install.py approve-plugin`）、專案與後端（`install.py project`）、秘密、安全上限、請求預算與配額。這些只依本文件其他章節手動修改，再以 `jtoz` 驗證，先重啟 Bridge、後啟動 observer。
+
+## 核准變更過的 OpenCode 外掛
+
+OpenCode 的全域外掛一旦變更（例如其他團隊更新了稽核外掛並重啟 OpenCode），所有 policy fingerprint 都會不同，Bridge 因此拒絕啟動。已核准的外掛變更時，journal 會出現 `observer_plugin_changed ... path=...`，`Bridge 狀態` 的停止通知也會寫出檔案。這件事不會自己改變：要由人閱讀外掛後決定。
+
+```sh
+sudo /opt/jt-oz-bridge/install.py approve-plugin --plan   # 只顯示
+sudo /opt/jt-oz-bridge/install.py approve-plugin
+```
+
+- **會顯示什麼。** 每個檔案內容與核准時不同的已核准外掛，以及同一目錄或 `/etc/opencode/plugins` 裡的新外掛檔，都會列出：
+  - 路徑、大小，以及核准時與目前的 sha256；
+  - 整個檔案，終端機控制字元會以 `\x..` 顯示；
+  - 與上次核准時保留副本的差異（副本在 `/etc/jt-oz-bridge/approved-plugins/`，以 sha256 命名，`root:jtoz` 640）。
+- **怎麼核准。** 只能在終端機上，輸入該外掛目前 sha256 的前 8 個字元才算核准；輸入其他內容，該外掛就不核准。沒有可以跳過閱讀的選項。
+- **核准後會做什麼。**
+  1. 把新雜湊寫進 `config.toml`，原本的檔案保留為 `config.toml.<時間>`。
+  2. 用已安裝的版本驗證結果。
+  3. 停止 observer、重新啟動 Bridge、等到 `/readyz` 就緒，再啟動 observer。
+  4. Bridge 沒有恢復時，放回原本的設定並用同樣順序重啟。
+  5. 把這次核准記錄在 `install-history.jsonl`。原本停著的 Bridge 會維持停止。
+- **絕不會做什麼。** 不會重啟或碰觸 OpenCode，也不會修改外掛檔。
+- **新外掛的 id。** 取自檔名。只有 OpenCode 回報的 id、路徑與狀態完全相同，Bridge 才會把外掛排除在 fingerprint 之外；id 不同仍算 drift。
+
+手動做法：閱讀檔案，把 `sha256sum <路徑>` 的結果寫進它的 `[[opencode_backends.observer_plugins]]` 表，以 `jtoz` 驗證，再先重啟 Bridge、後啟動 observer。核准代表你判斷這個外掛只做觀察；Bridge 不證明這一點。
 
 ## 升級 Zulip
 
@@ -207,6 +278,10 @@ Bridge 接受驗證過的 Zulip 版本，以及同一大版之後的維護版（
 
 ## 回覆停止時
 
+先執行 `sudo /opt/jt-oz-bridge/install.py status`：它一次唯讀檢查下面各項，用白話解釋 journal 代碼，並在每個問題後面附上下一步要執行的指令。
+
+加上 `--lang zh-TW` 或 `--lang ja` 就用繁體中文或日文顯示（也會依 `JTOZ_LANG` 或系統語系）；每個問題下方的指令維持原樣。
+
 照順序檢查，全部唯讀。
 
 ```sh
@@ -214,6 +289,8 @@ systemctl is-active jt-oz-bridge jt-oz-observer opencode
 curl -s http://127.0.0.1:8765/readyz          # 預設綁定；應為 ready true
 jt-oz-bridge doctor
 jt-oz-bridge sessions                         # 每個對話的狀態與是否 paused
+jt-oz-bridge topics                           # 每個頻道／話題、對應的對話與最近活動
+jt-oz-bridge access                           # 誰可以使用、授權，以及各專案開了哪些功能
 journalctl -u jt-oz-bridge --since -1h -p warning --no-pager
 journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_watch|creation_held|creation_restore|public_feed'
 ```
@@ -230,6 +307,7 @@ journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_
 | `creation_held action=... kind=... code=...` | 從聊天開的新對話在連上前停下，話題維持「建立中」。`code` 指出哪個檢查沒過 | 本人在那個話題隨便打一句看狀態，再打 `!go`。同一個 code 再出現就保留 log 回報 |
 | `creation_restore_deferred action=... session=... kind=... code=...` | 啟動時，有一個從聊天開的對話無法重新連上（任何專案都適用，例如 OpenCode 外掛或權限設定改變後）。Bridge 仍會啟動，只有那個對話拒絕工作，並每 30 秒重新讀取（只用 GET）。這段時間在那裡送的訊息最多等 5 分鐘；還接不回就告知對方一次「沒有送出」 | 等 `creation_restore_recovered`。同一個 code 重複出現就保留 log 回報；`created_root_current_policy_changed` 或 `creation_policy_source_drifted_from_operator_approval` 表示 OpenCode 權限設定變了，需要操作者審查 |
 | `creation_restore_recovered action=...` | 那個對話已重新連上 | 不用動。確認回覆有恢復 |
+| `observer_plugin_changed backend=... plugin=... path=...` | 已核准的 OpenCode 外掛檔案和核准時的內容不同；Bridge 仍以 policy drift 拒絕 | 先閱讀檔案，再執行 `sudo /opt/jt-oz-bridge/install.py approve-plugin`（[核准變更過的外掛](#核准變更過的-opencode-外掛)） |
 | `runtime_component_failed stage=worker component=... error_type=... code=...` | 有一個背景工作停了，所以 Bridge 結束，再由 systemd 重新啟動。`code` 是固定的原因代碼，沒有就是 `-`。`native-session-graphs` 讀 OpenCode 失敗，讀到一半對話剛好有變動，或讀取超過 5 秒時限時，改為稍後重試，會記成 `work_deferred category=original_graph_native_unavailable` 或 `original_graph_changed_while_reading` | 同一個 component 和 code 重複出現，就保留 log 回報 |
 | 大約每小時一次 `work_deferred category=original_graph_native_unavailable ... reason=upstream_rejected_request` | OpenCode 會在專案閒置約一小時後卸載它，重新載入後的第一次讀取（`/api/agent/build`）會被拒絕一次，Bridge 幾秒後再讀 | 不用動。只有在每分鐘都增加時才回報 |
 | `dispatch_outcome_uncertain operation=... steer=... kind=... code=...` | Bridge 無法確定 OpenCode 有沒有收到一則訊息（例如送到一半連線斷了）。`kind` 和 `code` 說明情況，不記錄內文。這則訊息不會自動重送 | 等後面確認結果的 `uncertain_prompt_*` 那行。重複出現就保留這行 |
@@ -242,7 +320,7 @@ journalctl -u jt-oz-bridge --since -1h --no-pager | grep -E 'work_deferred|root_
 | 話題出現 ⚠️「AI 好像在重複同一步（已 N 次）」 | 同一輪中模型連續 5 次說同樣的話、呼叫同樣的工具（該步驟的訊息會計數，例如 `🔧 search ×5`）。每一輪最多一則；與該步驟的計畫一起排入，Bridge 重啟不會再發（稽核事件 `transcript_repeat_hint_queued`）。這一輪的回覆、結果或下一則輸入先到時，尚未送出的那則會取消不送（狀態 `repeat_hint_superseded`，稽核事件 `transcript_repeat_hint_retired`）。Bridge 不會自己停止這一輪 | 由本人決定：`!stop`（或按鈕）停止這一輪，否則繼續執行。常常重複的模型可能不適合這個工作 |
 | 話題出現 💡「這個對話已經很長（約 N tokens）」 | 某則回覆所屬步驟讀入的內容達 60,000 tokens 以上，之後每一步都要重讀這麼多而變慢（從幾秒變成幾分鐘）。每個已連線話題只發一則，排在回覆之後（稽核事件 `transcript_long_context_hint_queued`），重啟不會再發。Root 已開放 `session.compact` 時（見 `docs/SESSION_LIFECYCLE_zh-tw.md`）先建議 `!compact`；只有該 binding 的專案已開放開新對話時，才會提到在新話題送 `!new` | 由本人決定：壓縮仍是同一個對話，開新對話則從頭開始。沒提到 `!new` 時，可替該專案開放開新對話（`ops/server/certify_creation.py`） |
 | `restart_pause_released`／`restart_pause_kept_old binding=... after=unclear_work` | 重啟後，話題等一則不明訊息結清（每 30 秒檢查）。`released` 已送出保留的訊息；`kept_old` 已在話題提醒一次用 `!go` | 不用動 |
-| 話題 `Bridge 狀態` 有 ⚠️ 訊息 | Bridge 失敗且四分鐘內沒有自己恢復（每次停止只通知一次；像開機時那樣 systemd 下一次重試就好的失敗不通知）。「OpenCode 版本已變更」表示綁定的檔案不符；「外掛剛更新」表示核准過的觀察外掛檔案和核准的 sha256 不符；「設定或外掛變了」表示啟動檢查拒絕，訊息附原因代碼；「Zulip 已升級成這一版 Bridge 還沒確認過的版本」會寫出兩邊的版本 | 停止：看 journal。變更：執行 `check_native_upgrade.py`，不要靠重啟 OpenCode 來消除。設定或外掛：審閱變更（核准過的觀察外掛要全文重讀後再改 config 的 sha256）。Zulip：見[升級 Zulip](#升級-zulip)；完成 Bridge 驗證或把 Zulip 退回 |
+| 話題 `Bridge 狀態` 有 ⚠️ 訊息 | Bridge 失敗且四分鐘內沒有自己恢復（每次停止只通知一次；像開機時那樣 systemd 下一次重試就好的失敗不通知）。「OpenCode 版本已變更」表示綁定的檔案不符；「外掛剛更新」表示核准過的觀察外掛檔案和核准的 sha256 不符（通知會寫出檔案）；「設定或外掛變了」表示啟動檢查拒絕，訊息附原因代碼；「Zulip 已升級成這一版 Bridge 還沒確認過的版本」會寫出兩邊的版本 | 停止：看 journal。變更：執行 `check_native_upgrade.py`，不要靠重啟 OpenCode 來消除。設定或外掛：審閱變更。核准過的觀察外掛請執行 `sudo /opt/jt-oz-bridge/install.py approve-plugin`：它會列出整個檔案與變更處，你讀完並輸入新 sha256 的開頭後，它才寫入雜湊並重新啟動 Bridge（[核准變更過的外掛](#核准變更過的-opencode-外掛)）。Zulip：見[升級 Zulip](#升級-zulip)；完成 Bridge 驗證或把 Zulip 退回 |
 | 話題 `Bridge 狀態` 有 🔔 訊息 | 每日版本監看發現 Zulip 或 OpenCode 有新版本，每個版本只發一次，並寫明這一版 Bridge 接不接受 | Zulip 維護版：安排升級（[升級 Zulip](#升級-zulip)）。Zulip 大版或任何 OpenCode 新版：先驗證，不要就地升級 |
 | 一般話題出現 ⚠️「Bridge 目前停止，這則訊息沒有送到 OpenCode」 | `jt-oz-bridge-standby.service`（和停止通知一起啟動）在 Bridge 停止期間，對每個話題回這句固定的話一次，只在設定的私人頻道。它不讀內容、不送任何東西給 OpenCode，Bridge 就緒後約一分鐘內自己結束 | 照上面處理停止。訊息本身由 Bridge 重啟後的補收處理 |
 | 話題 `Bridge 狀態` 有 ✅ 訊息 | 停止通知之後，`jt-oz-bridge-recovered.timer`（每 2 分鐘）看到 Bridge 已就緒 | 不用處理。大家能看出只是暫停，沒有遺失 |

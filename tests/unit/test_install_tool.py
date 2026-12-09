@@ -26,7 +26,7 @@ tool = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = tool  # dataclasses look the module up while it loads
 SPEC.loader.exec_module(tool)
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 COMPONENTS = [("aiosqlite", "0.21.0"), ("SQLAlchemy", "2.0.41")]
 OLD = "a" * 64
 
@@ -96,6 +96,15 @@ class FakeHost(tool.Host):
         if path not in self.zulip:
             raise tool.Stop(f"Zulip answered 400 BAD_REQUEST for {path}")
         return self.zulip[path]
+
+    def zulip_lookup(self, url, auth):
+        return self.zulip_get(url, auth)
+
+    def read_key(self, path):
+        # Never a real key file: a test's key is the fake host's.
+        if not self.secret:
+            raise FileNotFoundError(path)
+        return self.secret
 
     def ask_secret(self, prompt):
         return self.secret
@@ -756,3 +765,223 @@ def test_a_sealed_configuration_with_quoted_names_is_edited_in_place():
     assert updated == text.replace(
         '"allowed_user_ids" = [8]\n', "allowed_user_ids = [8, 9]\nenabled = true\n"
     )
+
+
+APPROVED = b"export default async () => ({ event: async () => {} })\n// line kept\n"
+CHANGED = b"export default async () => ({ event: async () => send() })\n// line kept\n"
+
+
+def digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def plugin_host(tmp_path, content=CHANGED, keep=True, sealed=False):
+    """An installed, running bridge whose approved OpenCode plugin now has other bytes."""
+    place = layout(tmp_path)
+    existing(place)
+    place.opencode_plugins = tmp_path / "opencode-plugins"
+    place.opencode_plugins.mkdir()
+    plugin = place.opencode_plugins / "jt-audit.js"
+    plugin.write_bytes(content)
+    q = '"' if sealed else ""
+    backend = (
+        f'[[{q}opencode_backends{q}]]\n{q}id{q} = "local"\n'
+        f'{q}base_url{q} = "http://127.0.0.1:4096"\n'
+        f'{q}credential_ref{q} = "file:/etc/jt-oz-bridge/secrets/opencode"\n\n'
+    )
+    table = (
+        f'[[opencode_backends.observer_plugins]]\n{q}id{q} = "jt-audit"\n'
+        f'{q}path{q} = "{plugin}"\n{q}sha256{q} = "{digest(APPROVED)}"\n\n'
+    )
+    place.config.write_text(
+        place.config.read_text() + "\n" + backend + table + '[[projects]]\nid = "p"\n'
+    )
+    if keep:
+        place.approved_plugins.mkdir()
+        (place.approved_plugins / digest(APPROVED)).write_bytes(APPROVED)
+    host = FakeHost(place)
+    host.terminal = True
+    host.active = {tool.MAIN, tool.OBSERVER}
+    return place, host, plugin
+
+
+def plugins_in(place):
+    return tool.tomllib.loads(place.config.read_text())["opencode_backends"][0]["observer_plugins"]
+
+
+def test_approving_a_plugin_shows_it_whole_with_a_diff_then_writes_the_hash_and_restarts(
+    tmp_path, capsys
+):
+    place, host, plugin = plugin_host(tmp_path)
+    before = place.config.read_text()
+    host.answers = [digest(CHANGED)[:8]]
+    assert tool.Installer(place, host).approve_plugins() == tool.EXIT_OK
+    out = capsys.readouterr().out
+    # The whole current file, both hashes and what changed since the kept approved copy.
+    assert CHANGED.decode() in out
+    assert digest(APPROVED) in out and digest(CHANGED) in out
+    assert "-export default async () => ({ event: async () => {} })" in out
+    assert "+export default async () => ({ event: async () => send() })" in out
+    assert plugins_in(place) == [{"id": "jt-audit", "path": str(plugin), "sha256": digest(CHANGED)}]
+    # Only the hash line changed; the previous file is kept.
+    changed = set(place.config.read_text().splitlines()) ^ set(before.splitlines())
+    assert changed == {f'sha256 = "{digest(APPROVED)}"', f'sha256 = "{digest(CHANGED)}"'}
+    assert next(place.etc.glob("config.toml.[0-9]*")).read_text() == before
+    # Validate first, then the observer stops, the bridge restarts, /readyz, the observer.
+    assert host.verbs() == [
+        "validate@aaaa",
+        f"stop {tool.OBSERVER}",
+        f"reset-failed {tool.MAIN} {tool.OBSERVER}",
+        f"restart {tool.MAIN}",
+        f"start {tool.OBSERVER}",
+    ]
+    assert not [c for c in host.commands if c[0] == "systemctl" and "opencode" in " ".join(c)]
+    assert plugin.read_bytes() == CHANGED  # a plugin file is never changed
+    kept = place.approved_plugins / digest(CHANGED)
+    assert kept.read_bytes() == CHANGED and kept.stat().st_mode & 0o777 == 0o640
+    history = [json.loads(line) for line in place.history.read_text().splitlines()]
+    assert history[-1]["action"] == "approve-plugin"
+    assert history[-1]["plugins"] == [
+        {"id": "jt-audit", "path": str(plugin), "old": digest(APPROVED), "new": digest(CHANGED)}
+    ]
+    # Once approved there is nothing left to approve.
+    assert tool.Installer(place, host).approve_plugins() == tool.EXIT_OK
+    assert "nothing to approve" in capsys.readouterr().out
+
+
+def test_a_plugin_plan_shows_the_same_and_changes_nothing(tmp_path, capsys):
+    place, host, _ = plugin_host(tmp_path, keep=False)
+    host.terminal = False
+    before = place.config.read_text()
+    assert tool.Installer(place, host, plan=True).approve_plugins() == tool.EXIT_OK
+    out = capsys.readouterr().out
+    assert CHANGED.decode() in out and "there is no diff: read it all" in out
+    assert f"would ask you to type {digest(CHANGED)[:8]}" in out
+    assert place.config.read_text() == before
+    assert host.prompts == [] and host.verbs() == []
+    assert not place.approved_plugins.exists() and not place.history.exists()
+
+
+def test_a_wrong_confirmation_approves_nothing(tmp_path):
+    place, host, _ = plugin_host(tmp_path)
+    before = place.config.read_text()
+    host.answers = ["yes"]
+    with pytest.raises(tool.Stop, match="nothing was approved"):
+        tool.Installer(place, host).approve_plugins()
+    assert len(host.prompts) == 1
+    assert place.config.read_text() == before and host.verbs() == []
+    assert not (place.approved_plugins / digest(CHANGED)).exists()
+
+
+def test_approving_needs_a_terminal_and_offers_no_way_around_reading(tmp_path):
+    place, host, _ = plugin_host(tmp_path)
+    host.terminal = False
+    before = place.config.read_text()
+    with pytest.raises(tool.Stop, match="at a terminal"):
+        tool.Installer(place, host).approve_plugins()
+    assert host.prompts == [] and place.config.read_text() == before and host.verbs() == []
+    help_text = subprocess.run(
+        [sys.executable, str(TOOL), "--help"], capture_output=True, text=True, check=True
+    ).stdout
+    assert "approve-plugin" in help_text
+    assert "--yes" not in help_text and "--force" not in help_text
+
+
+def test_a_configuration_the_release_refuses_is_never_written(tmp_path):
+    place, host, _ = plugin_host(tmp_path)
+    before = place.config.read_text()
+    host.answers = [digest(CHANGED)[:8]]
+    answer = host.answer
+
+    def refuse_validate(command):
+        if command[0] == "runuser" and "validate" in command:
+            return "", 1
+        return answer(command)
+
+    host.answer = refuse_validate
+    with pytest.raises(tool.Stop):
+        tool.Installer(place, host).approve_plugins()
+    assert place.config.read_text() == before
+    assert not (place.etc / ".config.toml.check").exists()
+    assert host.verbs() == ["validate@aaaa"]
+
+
+def test_a_bridge_that_does_not_come_back_gets_the_previous_configuration(tmp_path, capsys):
+    place, host, _ = plugin_host(tmp_path)
+    before = place.config.read_text()
+    host.answers = [digest(CHANGED)[:8]]
+    host.ready_after_start = False
+    with pytest.raises(tool.Stop, match="approval is undone"):
+        tool.Installer(place, host).approve_plugins()
+    assert place.config.read_text() == before
+    restart = [
+        f"stop {tool.OBSERVER}",
+        f"reset-failed {tool.MAIN} {tool.OBSERVER}",
+        f"restart {tool.MAIN}",
+    ]
+    # Restarted the same way twice, and the observer is not started without /readyz.
+    assert host.verbs() == ["validate@aaaa", *restart, *restart]
+    assert not (place.approved_plugins / digest(CHANGED)).exists()
+    assert not place.history.exists()
+    assert "refuses the plugin, as before" in capsys.readouterr().out
+
+
+def test_a_stopped_bridge_is_left_stopped(tmp_path, capsys):
+    place, host, _ = plugin_host(tmp_path)
+    host.active = set()
+    host.answers = [digest(CHANGED)[:8]]
+    assert tool.Installer(place, host).approve_plugins() == tool.EXIT_OK
+    assert host.verbs() == ["validate@aaaa"]
+    assert "start it when you are ready" in capsys.readouterr().out
+
+
+def test_a_new_plugin_beside_the_approved_one_is_shown_and_added_to_its_backend(tmp_path, capsys):
+    place, host, plugin = plugin_host(tmp_path, content=APPROVED, sealed=True)
+    extra = place.opencode_plugins / "jt-extra.js"
+    extra.write_bytes(b"export default {}\n")
+    (place.opencode_plugins / "notes.txt").write_text("not a plugin")
+    (place.opencode_plugins / "jt-link.js").symlink_to(extra)
+    host.answers = [digest(extra.read_bytes())[:8]]
+    assert tool.Installer(place, host).approve_plugins() == tool.EXIT_OK
+    out = capsys.readouterr().out
+    assert "(a new file, never approved)" in out and "export default {}" in out
+    assert "jt-link.js is a symlink" in out and "notes.txt" not in out
+    assert len(host.prompts) == 1
+    assert plugins_in(place) == [
+        {"id": "jt-audit", "path": str(plugin), "sha256": digest(APPROVED)},
+        {"id": "jt-extra", "path": str(extra), "sha256": digest(extra.read_bytes())},
+    ]
+    # The unchanged approved plugin keeps a copy for the next diff.
+    assert (place.approved_plugins / digest(APPROVED)).read_bytes() == APPROVED
+
+
+def test_terminal_control_characters_in_a_plugin_are_shown_not_run(tmp_path, capsys):
+    hostile = b"export default {}\n// \x1b[2J\x1b]0;title\x07 \xe2\x80\xae\n"
+    place, host, _ = plugin_host(tmp_path, content=hostile)
+    tool.Installer(place, host, plan=True).approve_plugins()
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\x07" not in out and "‮" not in out
+    assert "\\x1b[2J" in out and "\\x202e" in out
+
+
+def test_a_plugin_the_bridge_could_not_read_is_never_approved(tmp_path):
+    place, host, plugin = plugin_host(tmp_path)
+    plugin.write_bytes(b"x" * (tool.PLUGIN_LIMIT + 1))
+    with pytest.raises(tool.Stop, match="nothing can be approved"):
+        tool.Installer(place, host).approve_plugins()
+    plugin.unlink()
+    with pytest.raises(tool.Stop, match="nothing can be approved"):
+        tool.Installer(place, host).approve_plugins()
+    assert host.prompts == [] and host.verbs() == []
+
+
+def test_a_sealed_plugin_table_keeps_its_quoted_names():
+    path = "/etc/opencode/plugins/a.js"
+    text = (
+        '[["opencode_backends"]]\n"id" = "b"\n\n[[opencode_backends.observer_plugins]]\n'
+        f'"id" = "a"\n"path" = "{path}"\n"sha256" = "{"1" * 64}"\n\n[["projects"]]\n"id" = "p"\n'
+    )
+    updated = tool.set_plugin_sha(text, path, "2" * 64)
+    assert updated == text.replace("1" * 64, "2" * 64)
+    with pytest.raises(tool.Stop, match="by hand"):
+        tool.set_plugin_sha(text, "/other.js", "2" * 64)

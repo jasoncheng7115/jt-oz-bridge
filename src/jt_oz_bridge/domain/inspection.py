@@ -13,7 +13,7 @@ from jt_oz_bridge.domain.runtime_readiness import REASONS, ModeReason, RootMode
 
 class _InspectionQueryFields(ControlModel):
     version: str
-    command: Literal["sessions", "session", "doctor"] = "sessions"
+    command: Literal["sessions", "session", "doctor", "topics", "access"] = "sessions"
     backend_id: str | None = Field(default=None, min_length=1, max_length=255)
     project_id: str | None = Field(default=None, min_length=1, max_length=255)
     session_id: str | None = Field(default=None, pattern=r"^ses[A-Za-z0-9_-]{1,251}$")
@@ -29,9 +29,9 @@ class _InspectionQueryFields(ControlModel):
             raise ValueError("exact_session_id_required_only_for_detail")
         if self.cursor and (not self.backend_id or self.command != "sessions"):
             raise ValueError("cursor_requires_one_backend_session_list")
-        if self.command != "sessions" and (
-            self.active or self.association != "all" or self.project_id
-        ):
+        if self.command != "sessions" and (self.active or self.association != "all"):
+            raise ValueError("list_filters_require_session_list")
+        if self.project_id and self.command not in {"sessions", "topics", "access"}:
             raise ValueError("list_filters_require_session_list")
         return self
 
@@ -42,6 +42,13 @@ class InspectionQuery(_InspectionQueryFields):
 
 class InspectionQueryV2(_InspectionQueryFields):
     version: Literal["jt-oz-inspector-v2"] = "jt-oz-inspector-v2"
+
+    @model_validator(mode="after")
+    def session_commands_only(self) -> Self:
+        # Runtime modes describe session rows; topic and access listings have none.
+        if self.command in {"topics", "access"}:
+            raise ValueError("runtime_modes_require_session_commands")
+        return self
 
 
 class InspectionCounts(ControlModel):
@@ -166,6 +173,80 @@ def bounded_inspection_issues(
     return tuple(issue for index, issue in enumerate(values) if index in selected)
 
 
+class InspectionTopic(ControlModel):
+    """One Zulip topic's Bridge binding record; IDs and stored text, no Zulip read."""
+
+    binding_id: str = Field(min_length=1, max_length=36)
+    realm_id: str = Field(min_length=1, max_length=255)
+    channel_id: int = Field(strict=True, gt=0)
+    topic: str = Field(max_length=10000)
+    project_id: str = Field(min_length=1, max_length=255)
+    backend_id: str = Field(min_length=1, max_length=255)
+    session_id: str = Field(pattern=r"^ses[A-Za-z0-9_-]{1,251}$")
+    title: str = Field(max_length=10000)
+    revision: int = Field(strict=True, ge=1)
+    state: Literal["active_record", "creating", "stale", "inactive"]
+    paused: StrictBool
+    conversation_url: str | None = Field(default=None, max_length=4096)
+    counts: InspectionCounts = Field(default_factory=InspectionCounts)
+    created_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    last_activity_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class InspectionGrant(ControlModel):
+    user_id: int = Field(strict=True, gt=0)
+    project_id: str = Field(min_length=1, max_length=255)
+    roles: tuple[str, ...] = Field(min_length=1, max_length=8)
+
+
+class InspectionChannelAccess(ControlModel):
+    channel_id: int = Field(strict=True, gt=0)
+    # Empty: a new topic in this channel offers every enrolled project.
+    projects: tuple[str, ...] = Field(default=(), max_length=100)
+
+
+class InspectionRootAccess(ControlModel):
+    session_id: str = Field(pattern=r"^ses[A-Za-z0-9_-]{1,251}$")
+    directory: str = Field(min_length=1, max_length=4096)
+    # What the Bridge may ask OpenCode to do here; OpenCode's own tool rules are
+    # pinned by fingerprint only and are not stored, so they are never listed.
+    operations: tuple[str, ...] = Field(default=(), max_length=60)
+    policy_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    generated_returns: StrictBool = False
+
+
+class InspectionProjectAccess(ControlModel):
+    project_id: str = Field(min_length=1, max_length=255)
+    backend_id: str = Field(min_length=1, max_length=255)
+    enabled: StrictBool
+    roots: tuple[InspectionRootAccess, ...] = Field(default=(), max_length=20)
+    new_conversations: StrictBool = False
+    fork_topics: StrictBool = False
+    subagents: StrictBool = False
+    compact: StrictBool = False
+
+
+class InspectionBot(ControlModel):
+    """From the reviewed runtime enrollment, never a new Zulip read."""
+
+    user_id: int = Field(strict=True, gt=0)
+    owner_id: int = Field(strict=True, gt=0)
+    zulip_version: str = Field(min_length=1, max_length=64)
+    feature_level: int = Field(strict=True, ge=0)
+
+
+class InspectionAccess(ControlModel):
+    realm_id: str = Field(min_length=1, max_length=255)
+    realm_url: str | None = Field(default=None, max_length=4096)
+    bot: InspectionBot | None = None
+    allowed_user_ids: tuple[int, ...] = Field(default=(), max_length=10000)
+    channels: tuple[InspectionChannelAccess, ...] = Field(default=(), max_length=1000)
+    grants: tuple[InspectionGrant, ...] = Field(default=(), max_length=1000)
+    projects: tuple[InspectionProjectAccess, ...] = Field(default=(), max_length=100)
+    file_returns: StrictBool = False
+    schedules: StrictBool = False
+
+
 class InspectionResponse(ControlModel):
     version: Literal["jt-oz-inspector-v1"] = "jt-oz-inspector-v1"
     status: Literal["ok", "partial", "error"]
@@ -177,6 +258,13 @@ class InspectionResponse(ControlModel):
     issues: tuple[InspectionIssue, ...] = Field(default=(), max_length=100)
     # These are separate operator observations, never a certified continuation.
     observation_kind: Literal["read_only_local_observer"] = "read_only_local_observer"
+
+
+class InspectionListingResponse(InspectionResponse):
+    """Answer to `topics` or `access`; session and doctor answers keep the v1 shape."""
+
+    topics: tuple[InspectionTopic, ...] = Field(default=(), max_length=1000)
+    access: InspectionAccess | None = None
 
 
 class InspectionRuntimeMode(ControlModel):
@@ -228,6 +316,17 @@ class InspectionResponseV2(ControlModel):
 
 type InspectionProtocolQuery = InspectionQuery | InspectionQueryV2
 type InspectionProtocolResponse = InspectionResponse | InspectionResponseV2
+
+LISTING_COMMANDS = frozenset({"topics", "access"})
+
+
+def inspection_response_type(
+    query: InspectionProtocolQuery,
+) -> type[InspectionResponse] | type[InspectionResponseV2]:
+    """The one answer shape a query may receive; never chosen from the answer itself."""
+    if isinstance(query, InspectionQueryV2):
+        return InspectionResponseV2
+    return InspectionListingResponse if query.command in LISTING_COMMANDS else InspectionResponse
 
 
 @dataclass(frozen=True)

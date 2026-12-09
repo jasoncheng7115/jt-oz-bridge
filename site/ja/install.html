@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>インストールガイド · jt-oz-bridge</title>
+  <meta name="description" content="jt-oz-bridge を OpenCode の隣にインストールし、Zulip を接続し、プロジェクトを追加し、アップグレードと切り戻しを行う手順。">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <script src="../assets/lang.js"></script>
+  <script src="../assets/copy.js"></script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="alternate" hreflang="en" href="../install.html">
+  <link rel="alternate" hreflang="zh-Hant-TW" href="../zh-tw/install.html">
+  <link rel="alternate" hreflang="ja" href="install.html">
+</head>
+<body>
+  <!-- Repository base for every document link on this page: https://github.com/jasoncheng7115/jt-oz-bridge -->
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="../assets/favicon.svg" alt="" width="24" height="24">jt-oz-bridge</a>
+      <nav class="nav" aria-label="セクション">
+        <a href="./">ホーム</a>
+        <a href="#before">始める前に</a>
+        <a href="#install">インストール</a>
+        <a href="#zulip">Zulip</a>
+        <a href="#projects">プロジェクト</a>
+        <a href="#upgrade">アップグレード</a>
+        <a href="https://github.com/jasoncheng7115/jt-oz-bridge">GitHub</a>
+      </nav>
+      <details class="lang">
+        <summary aria-label="言語：日本語"><svg class="lang-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13M8 1.5c2 2 2.8 4.2 2.8 6.5S10 12.5 8 14.5M8 1.5C6 3.5 5.2 5.7 5.2 8S6 12.5 8 14.5"/></svg><span>日本語</span><svg class="lang-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></summary>
+        <div class="lang-menu">
+          <a href="../install.html" hreflang="en" lang="en">English</a>
+          <a href="../zh-tw/install.html" hreflang="zh-Hant-TW" lang="zh-Hant-TW">繁體中文</a>
+          <a href="install.html" hreflang="ja" lang="ja" aria-current="page">日本語</a>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div class="hero page">
+    <div class="wrap">
+      <div>
+        <p class="version"><b>v0.1.5</b> 開発プレビュー</p>
+        <p class="kicker">インストールガイド</p>
+        <h1>jt-oz-bridge を順番にインストール</h1>
+        <p class="lead">OpenCode が動いている Linux ホストで、1 つのコマンドでブリッジを systemd サービスとしてインストールし、もう 1 つのコマンドで Zulip を接続します。設定ファイルを手で編集する必要はなく、どの手順も先に <code>--plan</code> で確認できます。</p>
+        <ul class="toc" aria-label="このページの内容">
+          <li><a href="#before">始める前に</a></li>
+          <li><a href="#install">インストール</a></li>
+          <li><a href="#zulip">Zulip の接続</a></li>
+          <li><a href="#opencode">OpenCode の接続</a></li>
+          <li><a href="#projects">プロジェクトの追加</a></li>
+          <li><a href="#plugin">プラグインの変更</a></li>
+          <li><a href="#status">正常かどうか</a></li>
+          <li><a href="#settings">設定の変更</a></li>
+          <li><a href="#look">接続状況の確認</a></li>
+          <li><a href="#upgrade">アップグレードと切り戻し</a></li>
+          <li><a href="#offline">オフライン</a></li>
+          <li><a href="#trouble">トラブルシューティング</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <main class="guide" data-copy="コピー" data-copied="コピーしました">
+    <div class="wrap">
+      <section id="before" aria-labelledby="before-title">
+        <h2 id="before-title">始める前に</h2>
+        <div class="status" role="note">
+          <p><strong>開発プレビューです。</strong>実際の利用者とモバイルでの受け入れは完了していません。まずは使い捨ての OpenCode プロジェクトで始めてください。</p>
+        </div>
+        <ul class="checklist">
+          <li><b>systemd のある Linux、x86_64。</b>Ubuntu 24.04 で開発しています。ほかのアーキテクチャはまだ認定していません。</li>
+          <li><b>OpenCode が動いていること。</b>専用の OS ユーザーでサーバーとして動き、ループバックで待ち受けていること（V2 API。開発時は 2.0.32）。</li>
+          <li><b>自前の Zulip</b>で、Bot とプライベートチャンネルを作成できること。</li>
+          <li><b>そのホストの root 権限</b>と、<code>curl</code>、<code>sha256sum</code>。Python 3.13 がなければ <code>install.py</code> が <code>uv</code> で取得するか、<a href="#offline">オフラインバンドル</a>で持ち込みます。</li>
+          <li><b>ディスクとメモリ。</b>ブリッジのメモリ上限は 1 GiB です。データベース、暗号化ファイル（既定 2 GiB）、バックアップの分のディスクを用意してください。</li>
+          <li><b>OpenCode には触れません。</b>ブリッジが OpenCode をインストール、起動、再起動、アップグレードすることはなく、そのデータベースを読むことも、問題を回避するためにセッションを作成またはコピーすることもありません。</li>
+        </ul>
+      </section>
+
+      <section id="install" aria-labelledby="install-title">
+        <h2 id="install-title">インストール</h2>
+        <p class="intro">OpenCode が動いているホストで実行します。各リリースにはインストールバンドルが付いていて、wheel、その SBOM、ハッシュ固定の依存パッケージ、systemd ユニット、<code>install.py</code> が入っています。</p>
+        <ol class="walk">
+          <li>
+            <h3>バンドルをダウンロードして確認する</h3>
+            <div class="cmd"><pre><code>VERSION=0.1.5
+BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
+curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf jt-oz-bridge-$VERSION.tar.gz &amp;&amp; cd jt-oz-bridge-$VERSION</code></pre></div>
+            <p class="out"><b>表示されるもの</b><code>jt-oz-bridge-0.1.5.tar.gz: OK</code>。それ以外なら公開されたファイルではありません。ダウンロードし直し、先に進まないでください。</p>
+          </li>
+          <li>
+            <h3>インストールの内容を先に確認する</h3>
+            <div class="cmd"><pre><code>sudo ./install.py --plan</code></pre></div>
+            <p class="out"><b>表示されるもの</b>手順ごとに 1 行、<code>would</code> で始まります。何も変更しません。</p>
+          </li>
+          <li>
+            <h3>インストールして起動する</h3>
+            <div class="cmd"><pre><code>sudo ./install.py</code></pre></div>
+            <p>バンドルの <code>SHA256SUMS</code> で全ファイルを確認してから、<code>jtoz</code> サービスユーザー、リリースの venv、短い設定ファイル、暗号鍵、データベースを作成し、サービスを起動します。既存の設定、鍵、ユニットファイルは残します。</p>
+            <p class="out"><b>最後に表示されるもの</b><code>jt-oz-bridge 0.1.5 is installed and running (every integration is off).</code> と、<code>/etc/jt-oz-bridge/secrets/master.key</code> のバックアップを求める行です。すぐにバックアップし、ほかのバックアップとは別に保管してください。これがないとどのバックアップも読めません。続いて <em>Connect Zulip now?</em> と聞かれます（次の節）。</p>
+          </li>
+          <li>
+            <h3>動いていることを確認する</h3>
+            <div class="cmd"><pre><code>systemctl is-active jt-oz-bridge
+curl -s http://127.0.0.1:8765/healthz
+curl -s http://127.0.0.1:8765/readyz</code></pre></div>
+            <p class="out"><b>表示されるもの</b><code>active</code>、<code>{"status":"alive"}</code>、<code>{"ready":true,"mode":"foundation","agent_consumers":false}</code>。<em>foundation</em> は、サービス、設定、鍵、データベースが動いていて、まだどの連携も動いていない状態です。</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="zulip" aria-labelledby="zulip-title">
+        <h2 id="zulip-title">Zulip の接続</h2>
+        <ol class="walk">
+          <li>
+            <h3>Zulip で Bot を作る</h3>
+            <p>個人設定 → Bot → 新しい Bot を追加、種類は <b>Generic bot</b>。管理者権限は与えないでください。</p>
+          </li>
+          <li>
+            <h3>プライベートチャンネルを作る</h3>
+            <p>プライベートで、履歴を保護します。Bot と、その Bot が扱うプロジェクトを使ってよい人だけを追加します。チャンネルの全員がすべてのトピックを読めます。</p>
+          </li>
+          <li>
+            <h3>1 つのコマンドで接続する</h3>
+            <p>インストールの最後に <em>Connect Zulip now?</em> と聞かれたら Enter を押すか、後で実行します。<code>--plan</code> を付けると表示だけで変更しません。</p>
+            <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py zulip</code></pre></div>
+            <ul>
+              <li>Zulip のアドレス、Bot のメールアドレス、チャンネル（既定は <code>jt-oz-bridge</code>）、Bot の API キーを尋ねます。キーは表示せず、サービスユーザーだけが読めるファイルに保存します。</li>
+              <li>GET リクエストだけで、そのアカウントが管理者権限のない Bot であること、チャンネルがプライベートで Bot が入っていることを確認します。</li>
+              <li>インストール済みのリリースで検証してから、チャンネル ID とメンバーのユーザー ID を自分で設定に書き込みます。元のファイルは <code>config.toml.&lt;時刻&gt;</code> として残ります。</li>
+              <li>チャンネルのメンバーが変わったらもう一度実行します。チャンネルを増やすときは <code>--channel</code> を繰り返します。</li>
+            </ul>
+          </li>
+        </ol>
+      </section>
+
+      <section id="opencode" aria-labelledby="opencode-title">
+        <h2 id="opencode-title">OpenCode の接続</h2>
+        <div class="status" role="note">
+          <p><strong>新しいホストではまだツール化されていません。</strong>ブリッジはランタイムマニフェストを通してのみ OpenCode に接続します。これは GET だけで集めた証拠で、OpenCode の正確なビルド、そのプロセスとデータセット、最初の会話のルール、モデル設定、完了したターンを含みます。<code>install.py project</code> は、このマニフェストをすでに持つブリッジにプロジェクトを追加するものです。最初のマニフェストを書き出すツールはまだリリースされていないため、新しいホストではリリース済みのツールだけでは OpenCode への接続が完了しません。ブリッジ本体、アップグレード、Zulip の接続はこれに依存しません。</p>
+        </div>
+        <p>いずれにしても OpenCode は、専用のユーザーで動き、ループバックで待ち受けている必要があります（例：<code>opencode serve --hostname 127.0.0.1 --port 4096</code>）。ブリッジの設定作業の一部として OpenCode を再起動させないでください。手作業の手順は<a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/INSTALL_ja.md">完全なインストールガイド</a>の 11 節にあります。</p>
+      </section>
+
+      <section id="projects" aria-labelledby="projects-title">
+        <h2 id="projects-title">プロジェクトの追加と機能の有効化</h2>
+        <p class="intro">すでに OpenCode に接続しているブリッジなら、1 つのコマンドでプロジェクトを追加できます。リリースのバンドルのディレクトリで実行します。</p>
+        <ol class="walk">
+          <li>
+            <h3>すべての手順を先に確認する</h3>
+            <div class="cmd"><pre><code>sudo ./install.py project &lt;project-id&gt; \
+    --session &lt;ses_...&gt; --directory &lt;workspace&gt; \
+    --native-project &lt;OpenCode project ID&gt; --plan</code></pre></div>
+          </li>
+          <li>
+            <h3>実行する</h3>
+            <div class="cmd"><pre><code>sudo ./install.py project &lt;project-id&gt; \
+    --session &lt;ses_...&gt; --directory &lt;workspace&gt; \
+    --native-project &lt;OpenCode project ID&gt;</code></pre></div>
+            <ul>
+              <li>読み取り専用のリクエストと管理されたテストファイルで既存のセッションを 1 つ確認し、結果を 1 つのランタイムマニフェストにまとめ、リリース自身のローダーで検査してから短い時間で切り替えます。</li>
+              <li>どこかで失敗すれば元のファイルに戻します。</li>
+              <li><code>--new-conversations</code>、<code>--subagents</code>、<code>--compact</code> を付けると同じ実行で有効にします。永続的な会話を作る手順やオペレーターのプロンプトを送る手順は、GET だけの計画の後でいったん止まり、同意を示すフラグをそのまま表示します。完了した手順は記録されるので、次の実行は続きから進みます。</li>
+              <li>ランタイムマニフェストのないブリッジでは実行を拒否します。自分で圧縮したり、OpenCode を再起動したり、そのデータベースを開いたりはしません。</li>
+            </ul>
+          </li>
+        </ol>
+      </section>
+
+      <section id="plugin" aria-labelledby="plugin-title">
+        <h2 id="plugin-title">OpenCode のプラグインが変わったとき</h2>
+        <p class="intro">承認済みの OpenCode プラグインのファイルが承認時の内容と違うと、ブリッジは起動を拒否します。Zulip の停止通知とログにそのファイルが示されます。</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py approve-plugin --plan   # 表示だけ
+sudo /opt/jt-oz-bridge/install.py approve-plugin</code></pre></div>
+        <p>ファイル全体と、前回の承認からの変更点を表示します。読んでください。端末で新しい sha256 の先頭を入力したときだけ承認し、新しいハッシュを書き込み、設定を検証してブリッジを再起動します。ブリッジが戻らなければ元の設定に戻します。誰も承認していないプラグインの内容は引き続き拒否します。</p>
+      </section>
+
+      <section id="status" aria-labelledby="status-title">
+        <h2 id="status-title">正常かどうか</h2>
+        <p class="intro">読み取り専用のコマンド 1 つが平易な言葉で答え、対応が必要なときは次に実行するコマンドを示します。</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py status
+sudo /opt/jt-oz-bridge/install.py status --json   # スクリプト用</code></pre></div>
+        <p>使用中のリリースと <code>rollback</code> の戻り先、サービスと <code>/readyz</code>、OpenCode の応答と Zulip の設定、承認済みプラグインが一致しているか、各プロジェクトで有効な機能、待っている作業の数、直近 1 時間のログコードの意味と正常かどうか、ディスクの空き容量を示します。問題ごとに <code>next:</code> の行があります。 <code>--lang zh-TW</code> または <code>--lang ja</code> を付けると繁体字中国語または日本語で表示します。どの <code>install.py</code> コマンドも <code>JTOZ_LANG</code> やロケールに従い、<code>--json</code> は英語のままです。正常なら終了コード 0、対応が必要なら 4 で、秘密情報・アドレス・メールアドレスは表示しません。</p>
+      </section>
+
+      <section id="settings" aria-labelledby="settings-title">
+        <h2 id="settings-title">設定の変更</h2>
+        <p class="intro">よく使う設定は <code>config.toml</code> を手で編集する必要がありません。</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py settings                     # 表示して番号で変更
+sudo /opt/jt-oz-bridge/install.py settings --plan --set retention.finalized_payload_days=14
+sudo /opt/jt-oz-bridge/install.py settings --set i18n.default_timezone=Asia/Taipei</code></pre></div>
+        <p>設定を ID とスイッチで表示し、アドレス・メールアドレス・秘密情報は表示しません。変更できるのは既定の言語、タイムゾーン、データの保存期間、ランタイム機能です（どれでもオフにでき、オンにできるのは個別の認定が要らないものだけ）。変更は実行中のリリースで検証し、元のファイルを <code>config.toml.&lt;時刻&gt;</code> として残してからブリッジを再起動します。戻らなければ元のファイルに戻します。それ以外は拒否し、<code>install.py zulip</code>、<code>install.py project</code>、<code>approve-plugin</code> のどれを使うかを示します。</p>
+      </section>
+
+      <section id="look" aria-labelledby="look-title">
+        <h2 id="look-title">接続状況の確認</h2>
+        <p class="intro">OpenCode ホストで使う読み取り専用のコマンドです。ブリッジ自身の記録だけを読み、名前ではなく ID を表示し、メールアドレスは表示しません。</p>
+        <div class="cmd"><pre><code>jt-oz-bridge topics     # チャンネル、トピックとその会話
+jt-oz-bridge access     # 使える人、各プロジェクトで有効なもの
+jt-oz-bridge sessions   # 各会話の状態
+jt-oz-bridge doctor     # 準備ができていないときに足りない部分</code></pre></div>
+        <p class="muted"><code>topics</code> は各トピックに結び付いた会話、プロジェクト、状態、一時停止、保留中の作業、最近の活動を一覧にし、<code>--channel</code>、<code>--project</code>、<code>--all</code> を受け付けます。<code>access</code> は許可された人とチャンネル、各プロジェクトでの各人のロール、プロジェクトごとに新しい会話・サブエージェント・<code>!compact</code>・ファイル返送・スケジュールが有効かどうかを一覧にします。これらのコマンドはローカルのオブザーバーを通り、アップグレード時に新しいリリースで再起動されます。<code>sudo /opt/jt-oz-bridge/install.py topics</code> と <code>access</code> は同じ一覧を、ID の横に Zulip の名前を付けて表示します（ボットのキーで読み取り専用に問い合わせ、メールアドレスは取得しません）。ディレクトリやアドレスは表示しません。<code>--no-names</code> で ID のみになります。</p>
+      </section>
+
+      <section id="upgrade" aria-labelledby="upgrade-title">
+        <h2 id="upgrade-title">アップグレードと切り戻し</h2>
+        <p class="intro">新しいリリースのバンドルで同じように実行します。OpenCode はブリッジのアップグレードの対象外です。ブリッジが止まっている間も OpenCode の作業は続き、ブリッジは戻ってから追いつきます。</p>
+        <ol class="walk">
+          <li>
+            <h3>確認</h3>
+            <div class="cmd"><pre><code>tar -xzf jt-oz-bridge-&lt;version&gt;.tar.gz &amp;&amp; cd jt-oz-bridge-&lt;version&gt;
+sudo ./install.py --plan</code></pre></div>
+            <p class="out"><b>表示されるもの</b>使用中のリリース、新しいリリース、データベースのスキーマが変わるかどうか。</p>
+          </li>
+          <li>
+            <h3>アップグレード</h3>
+            <div class="cmd"><pre><code>sudo ./install.py stage   # 任意：動いているリリースの隣に先に入れる
+sudo ./install.py</code></pre></div>
+            <p>新しいリリースを動いているものの隣に入れ、送信中のメッセージを待ち、データベースをバックアップし、切り替え、ブリッジを起動して <code>/readyz</code> を待ち、オブザーバーを起動して 2 分間両方を見守ります。スキーマ変更の前に失敗すれば自動で元に戻します。</p>
+            <p class="out"><b>最後に表示されるもの</b><code>UPGRADED to &lt;version&gt;.</code> と、前のリリースの保管場所。</p>
+          </li>
+          <li>
+            <h3>必要なら切り戻す</h3>
+            <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py rollback</code></pre></div>
+            <p>直前のアップグレードがスキーマを変えていなければ、それを取り消します。スキーマが変わった後は、バックアップを復元してください（<a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/UPGRADE_ja.md">アップグレードガイド</a>）。</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="offline" aria-labelledby="offline-title">
+        <h2 id="offline-title">オフライン（エアギャップ）ホスト</h2>
+        <p>同じアーキテクチャのネットワークにつながるマシンでバンドルを展開し、ホストに必要なものを追加します。</p>
+        <div class="cmd"><pre><code>./install.py download --with-python --with-uv</code></pre></div>
+        <p>依存パッケージの wheel、CPython 3.13、<code>uv</code> が追加され、<code>SHA256SUMS</code> が書き直されます。このディレクトリをホストに運び、<code>sudo ./install.py</code> を実行すれば、ネットワークなしでインストールできます。</p>
+      </section>
+
+      <section id="trouble" aria-labelledby="trouble-title">
+        <h2 id="trouble-title">トラブルシューティング</h2>
+        <div class="table">
+          <table>
+            <thead><tr><th>症状</th><th>確認すること</th></tr></thead>
+            <tbody>
+              <tr><td><code>Configuration/operation rejected</code></td><td><code>jtoz</code> として <code>jt-oz-bridge validate</code> を実行します。シークレットファイルは権限 600、所有者 <code>jtoz</code> である必要があります。メッセージには送信した値をあえて含めません。</td></tr>
+              <tr><td>サービスがすぐ終了する</td><td><code>journalctl -u jt-oz-bridge -n 50</code>。このリリースで <code>migrate</code> を実行しましたか。Python は <code>/root</code> と <code>/home</code> の外にありますか。</td></tr>
+              <tr><td><code>/readyz</code> が 503</td><td>データベース、リース、ランタイムの準備がまだです。ジャーナルを見てください。プロジェクトを接続した後は、<code>jt-oz-bridge doctor</code> が足りない部分を示します。</td></tr>
+              <tr><td><code>--require-hashes</code> が失敗する</td><td>ファイルがロックと一致しません。このフラグは外さず、ファイルを取得し直してください。</td></tr>
+              <tr><td>トピック <code>Bridge 狀態</code> に ⚠️ の通知</td><td>ブリッジが止まり、4 分以内に自力で戻りませんでした。通知に理由があります。プラグインの変更なら<a href="#plugin">上</a>を参照してください。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="more" aria-labelledby="more-title">
+        <h2 id="more-title">詳しく</h2>
+        <div class="next">
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/INSTALL_ja.md"><b>完全なインストールガイド</b><span>すべての手順の手作業、要件、配置、SBOM の確認。</span></a>
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/UNINSTALL_ja.md"><b>アンインストール</b><span>ユニット、リリース、状態、シークレットの削除。Zulip と OpenCode に残るもの。</span></a>
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/OPERATIONS_SOP.md"><b>運用（英語）</b><span>日々の確認、プロジェクトの登録、停止通知とその意味。</span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Copyright © 2026 Jason Tools. <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/LICENSE">GPL-3.0-only</a> ライセンス。</span>
+      <span>jt-oz-bridge 0.1.5 開発プレビュー</span>
+    </div>
+  </footer>
+</body>
+</html>

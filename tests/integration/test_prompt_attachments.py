@@ -2,6 +2,7 @@
 
 import gc
 import json
+import math
 import time
 import weakref
 from dataclasses import replace
@@ -27,6 +28,7 @@ from jt_oz_bridge.services.prompt_attachments import (
     SourceUploadAssociation,
     SourceUploadDescriptor,
     ZulipPromptAttachmentImporter,
+    association_current,
     source_uploads,
 )
 from jt_oz_bridge.services.queue import QueueService
@@ -480,6 +482,32 @@ async def test_bot_readable_link_is_not_original_human_per_path_authorization(db
             assert not (await session.scalars(select(Artifact))).all()
     finally:
         await close(parts)
+
+
+def test_five_second_witness_stays_current_just_below_a_clock_power_of_two(monkeypatch):
+    # A freshly booted host passes 2048 s of uptime during a long run; there
+    # `(observed + 5) - observed` rounds to 5.000000000000227.
+    observed = 2043.0000000000007
+    assert (observed + 5) - observed > 5
+    monkeypatch.setattr("jt_oz_bridge.services.prompt_attachments.time.monotonic", lambda: observed)
+    associations = SyntheticUploadAssociations()
+    witness = SourceUploadAssociation(
+        source_sha256="a" * 64,
+        upload_paths=(UPLOAD,),
+        files=(
+            SourceUploadDescriptor(
+                upload_path=UPLOAD, filename="original.txt", mime_type="text/plain", size=22
+            ),
+        ),
+        observation_sha256="c" * 64,
+        observed_at=observed,
+        expires_at=observed + 5,
+    )
+    associations.witnesses.append(witness)
+    assert association_current(associations, witness)
+    longer = witness.model_copy(update={"expires_at": math.nextafter(observed + 5, math.inf)})
+    associations.witnesses.append(longer)
+    assert not association_current(associations, longer)
 
 
 async def test_association_revocation_during_download_prevents_artifact_creation(db, tmp_path):

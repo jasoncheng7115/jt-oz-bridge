@@ -91,6 +91,7 @@ from jt_oz_bridge.adapters.opencode.project_policy import (
     NativePolicyEnrollment,
     V2ProjectPolicyGuard,
     approve_observer_plugins,
+    changed_observer_plugins,
 )
 from jt_oz_bridge.adapters.opencode.resources import (
     INSTALLED_SCHEMA,
@@ -1352,6 +1353,16 @@ def read_enrollment(settings: Settings) -> tuple[RuntimeEnrollment, str]:
         approve_observer_plugins(
             backend.id, tuple((p.id, str(p.path), p.sha256) for p in backend.observer_plugins)
         )
+        for plugin_id, path in changed_observer_plugins(backend.id):
+            # Says what to do; the changed plugin is still refused as policy drift.
+            LOG.warning(
+                "observer_plugin_changed backend=%s plugin=%s path=%s: an OpenCode plugin "
+                "changed; read it in full, then run: sudo /opt/jt-oz-bridge/install.py "
+                "approve-plugin",
+                backend.id,
+                plugin_id,
+                path,
+            )
     projects = {x.id: x for x in settings.projects if x.enabled}
     if (
         set(backends) != {b.reference.backend_id for b in value.backends}

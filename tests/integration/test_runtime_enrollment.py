@@ -430,6 +430,34 @@ def test_exact_root_reviewed_pins_load_without_network_or_credentials(enrolled, 
     assert value.backends[0].reference.model_dump(mode="json") == enrolled.ref and len(digest) == 64
 
 
+def test_a_changed_approved_plugin_is_named_with_the_command_that_approves_it(
+    enrolled, monkeypatch, tmp_path, caplog
+):
+    from jt_oz_bridge.adapters.opencode import project_policy
+    from jt_oz_bridge.config import ObserverPlugin
+
+    monkeypatch.setattr(project_policy, "_OBSERVERS", {})
+    plugin = tmp_path / "jt-audit.js"
+    plugin.write_bytes(b"export default {}\n")
+    approved = hashlib.sha256(plugin.read_bytes()).hexdigest()
+    backend = enrolled.settings.opencode_backends[0].model_copy(
+        update={"observer_plugins": [ObserverPlugin(id="jt-audit", path=plugin, sha256=approved)]}
+    )
+    settings = enrolled.settings.model_copy(update={"opencode_backends": [backend]})
+    with caplog.at_level("WARNING", logger=module.__name__):
+        module.read_enrollment(settings)
+    assert "observer_plugin_changed" not in caplog.text
+    plugin.write_bytes(b"export default { block: true }\n")
+    with caplog.at_level("WARNING", logger=module.__name__):
+        module.read_enrollment(settings)
+    assert f"observer_plugin_changed backend={backend.id} plugin=jt-audit path={plugin}" in (
+        caplog.text
+    )
+    assert "sudo /opt/jt-oz-bridge/install.py approve-plugin" in caplog.text
+    # Saying what to do approves nothing: the plugin is still left in the policy facts.
+    assert project_policy.changed_observer_plugins(backend.id) == [("jt-audit", str(plugin))]
+
+
 @pytest.mark.parametrize(
     "change",
     [

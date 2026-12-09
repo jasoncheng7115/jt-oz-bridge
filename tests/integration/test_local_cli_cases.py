@@ -943,7 +943,7 @@ def test_every_inspection_option_and_command_has_bilingual_help():
     sub = parser.add_subparsers(dest="command")
     local_cli.add_inspection_commands(parser, sub)
     choices = {action.dest: action for action in sub._get_subactions()}
-    assert set(choices) == {"sessions", "session", "doctor"}
+    assert set(choices) == {"sessions", "session", "doctor", "topics", "access"}
     assert all(bilingual(action.help) for action in choices.values())
     for current in (parser, *sub.choices.values()):
         for action in current._actions:

@@ -2,7 +2,7 @@
 
 English · [繁體中文](INSTALL_zh-tw.md) · [日本語](INSTALL_ja.md) · [Upgrade](UPGRADE.md) · [Uninstall](UNINSTALL.md) · [Overview](../README.md)
 
-This guide installs the bridge as a systemd service on a Linux host that already runs OpenCode, from the internet or from an offline (air-gapped) bundle. jt-oz-bridge `0.1.4` is a **development preview**: complete real-human and mobile acceptance are not finished. Start with a disposable OpenCode project.
+This guide installs the bridge as a systemd service on a Linux host that already runs OpenCode, from the internet or from an offline (air-gapped) bundle. jt-oz-bridge `0.1.5` is a **development preview**: complete real-human and mobile acceptance are not finished. Start with a disposable OpenCode project.
 
 The bridge never installs, starts, restarts or upgrades OpenCode, never reads OpenCode's database and never creates or copies a session to get past a problem. Keep it that way while you install.
 
@@ -13,7 +13,7 @@ Three steps on the host that already runs OpenCode.
 **1. Install.** Each release carries an install bundle, `jt-oz-bridge-<version>.tar.gz`, with the wheel, its SBOM, the hash-locked dependencies, the systemd units and `install.py`:
 
 ```sh
-VERSION=0.1.4
+VERSION=0.1.5
 BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
 curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
@@ -28,6 +28,10 @@ sudo ./install.py
 **3. Connect OpenCode.** Not packaged yet for a new host: see [OpenCode](#opencode).
 
 You do not edit the configuration by hand for any of this. The file `install.py` writes holds only the key file; every other setting keeps its default. `config.example.toml` in the bundle lists every setting, and you add a line only to change one.
+
+**Later changes.** `sudo /opt/jt-oz-bridge/install.py settings` shows the settings in plain words and, at a terminal, changes the common ones by number: the default language, the time zone, how long data is kept, and turning runtime features off. `--set KEY=VALUE` does the same from a script and `--plan` only shows the change. It validates the result, keeps the previous file and restarts Bridge, putting the previous file back if Bridge does not come back ([Operations](OPERATIONS_SOP.md#settings)).
+
+**Language.** `install.py` speaks English, Traditional Chinese or Japanese. It follows `--lang en|zh-TW|ja`, else the first of `JTOZ_LANG`, `LC_ALL`, `LC_MESSAGES` and `LANG` that is set (`zh_TW` or `zh_Hant` is Traditional Chinese, `ja` Japanese, anything else English). Commands, keys, IDs and code names stay as they are, and `status --json` stays English.
 
 **Offline.** On a connected machine of the same architecture, unpack the bundle and run `./install.py download --with-python --with-uv`. This adds the dependency wheels, CPython 3.13 and `uv`, and rewrites `SHA256SUMS`. Carry the directory to the host and run `sudo ./install.py` there; it installs without network.
 
@@ -191,7 +195,7 @@ On the target, in the copied release directory:
 ```sh
 cd /path/to/jt-oz-bridge-<version>
 sha256sum -c SHA256SUMS
-VERSION=0.1.4
+VERSION=0.1.5
 WHEEL=jt_oz_bridge-$VERSION-py3-none-any.whl
 SHA=$(sha256sum "$WHEEL" | cut -d' ' -f1)
 R=/opt/jt-oz-bridge/releases/$SHA
@@ -307,6 +311,10 @@ The unit runs as `jtoz` with no capabilities, `NoNewPrivileges`, `ProtectSystem=
 
 ## 10. Smoke checks
 
+`sudo /opt/jt-oz-bridge/install.py status` does all of the checks below and more in one read-only command: release and rollback target, services and `/readyz`, OpenCode and Zulip, approved plugins, what each project has turned on, waiting work, the last hour's journal codes in plain words, and free disk. Every problem ends with the command to run next; it exits 0 when all is well and 4 when something needs you (`--json` for scripts). By hand:
+
+The bridge keeps Zulip IDs only. `status`, `settings` and the installer's own `sudo /opt/jt-oz-bridge/install.py topics` and `access` (the same lists as `jt-oz-bridge topics` and `access`, without directories or addresses) show the names behind the IDs: they ask the configured Zulip server with the bot's key, read-only, for each person's full name and each channel's name, never an email. Names someone chose are shown without control or direction characters. If Zulip does not answer within a few seconds, IDs are shown with one note; `--no-names` does not ask.
+
 ```sh
 systemctl is-active jt-oz-bridge
 systemctl show jt-oz-bridge -p NRestarts -p ExecStart
@@ -343,13 +351,22 @@ Do this one project at a time, starting with a disposable one. The detailed proc
 
 ### OpenCode
 
-**Not packaged yet for a new host.** The bridge reaches OpenCode only through a runtime manifest: GET-only evidence about the exact OpenCode build, its process and dataset, and the first conversation's rules, model settings and finished turns. `onboard_root.py` adds a project to a bridge that already has such a manifest. No released tool writes the first one yet, so on a new host the steps below do not yet complete the OpenCode connection. The bridge itself, the upgrade path and the Zulip connection do not depend on it.
+**Not packaged yet for a new host.** The bridge reaches OpenCode only through a runtime manifest: GET-only evidence about the exact OpenCode build, its process and dataset, and the first conversation's rules, model settings and finished turns. `install.py project` (which runs `onboard_root.py`) adds a project to a bridge that already has such a manifest. No released tool writes the first one yet, so on a new host the steps below do not yet complete the OpenCode connection. The bridge itself, the upgrade path and the Zulip connection do not depend on it.
 
 1. OpenCode must already run under its own account, listening on loopback (for example `opencode serve --hostname 127.0.0.1 --port 4096`; `ops/server/opencode.service` is an example unit). Do not let anything restart it as part of the bridge setup.
 2. In `[[opencode_backends]]`, set `enabled = true`, `base_url` and, if your server requires one, `credential_ref` as a `file:` reference. In `[[projects]]`, describe the project and its workspace directory.
 3. Install the read-only helpers that prove which OpenCode process, dataset and directory are the real ones. Copy `ops/server/owner-probe.py` and `directory-probe.py` to `/opt/jt-oz-bridge/`, install `jt-opencode-owner.socket` / `.service` and `jt-opencode-directory.socket` / `.service`, and set `User=` / `Group=` in both services to the account that runs OpenCode. Enable the sockets once their JSON configuration exists (the onboarding step writes it).
-4. Onboard each further project with `ops/server/onboard_root.py` (`prepare`, `directory`, `probe`, `cleanup`, `seal`), as described in [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project). It proves one existing session with read-only requests and controlled test files, and writes a sealed configuration, the runtime enrollment and the local observer policy. It never opens OpenCode's database and never restarts OpenCode.
-5. With the bridge stopped, run `enroll-runtime` as the service user with the sealed configuration, install the sealed files, and start again:
+4. Add each further project with one command inside the release's bundle; `--plan` shows every step first:
+
+   ```sh
+   sudo ./install.py project <project-id> --session <ses_...> --directory <workspace> \
+       --native-project <OpenCode project ID> --plan
+   sudo ./install.py project <project-id> --session <ses_...> --directory <workspace> \
+       --native-project <OpenCode project ID>
+   ```
+
+   It runs `ops/server/onboard_root.py` (`prepare`, `directory`, `probe`, `cleanup`, `seal`), which proves one existing session with read-only requests and controlled test files. Then it checks the result and switches in one short window (steps 5 and 6 below), putting the previous files back if anything fails. It never opens OpenCode's database and never restarts OpenCode. `--new-conversations`, `--subagents` and `--compact` turn more on in the same run. See [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project).
+5. By hand instead, with the bridge stopped, run `enroll-runtime` as the service user with the sealed configuration, install the sealed files, and start again:
 
    ```sh
    systemctl stop jt-oz-bridge

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Install guide · jt-oz-bridge</title>
+  <meta name="description" content="Install jt-oz-bridge next to OpenCode, connect Zulip, add projects, upgrade and roll back, step by step.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <script src="assets/lang.js"></script>
+  <script src="assets/copy.js"></script>
+  <link rel="stylesheet" href="assets/site.css">
+  <link rel="alternate" hreflang="en" href="install.html">
+  <link rel="alternate" hreflang="zh-Hant-TW" href="zh-tw/install.html">
+  <link rel="alternate" hreflang="ja" href="ja/install.html">
+</head>
+<body>
+  <!-- Repository base for every document link on this page: https://github.com/jasoncheng7115/jt-oz-bridge -->
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="assets/favicon.svg" alt="" width="24" height="24">jt-oz-bridge</a>
+      <nav class="nav" aria-label="Sections">
+        <a href="./">Home</a>
+        <a href="#before">Before you start</a>
+        <a href="#install">Install</a>
+        <a href="#zulip">Zulip</a>
+        <a href="#projects">Projects</a>
+        <a href="#upgrade">Upgrade</a>
+        <a href="https://github.com/jasoncheng7115/jt-oz-bridge">GitHub</a>
+      </nav>
+      <details class="lang">
+        <summary aria-label="Language: English"><svg class="lang-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13M8 1.5c2 2 2.8 4.2 2.8 6.5S10 12.5 8 14.5M8 1.5C6 3.5 5.2 5.7 5.2 8S6 12.5 8 14.5"/></svg><span>English</span><svg class="lang-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></summary>
+        <div class="lang-menu">
+          <a href="install.html" hreflang="en" lang="en" aria-current="page">English</a>
+          <a href="zh-tw/install.html" hreflang="zh-Hant-TW" lang="zh-Hant-TW">繁體中文</a>
+          <a href="ja/install.html" hreflang="ja" lang="ja">日本語</a>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div class="hero page">
+    <div class="wrap">
+      <div>
+        <p class="version"><b>v0.1.5</b> development preview</p>
+        <p class="kicker">Install guide</p>
+        <h1>Install jt-oz-bridge, step by step</h1>
+        <p class="lead">One command installs the bridge as a systemd service on the Linux host that already runs OpenCode, and one more connects your Zulip. You never edit the configuration by hand for this. Every step can be previewed with <code>--plan</code> first.</p>
+        <ul class="toc" aria-label="On this page">
+          <li><a href="#before">Before you start</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#zulip">Connect Zulip</a></li>
+          <li><a href="#opencode">Connect OpenCode</a></li>
+          <li><a href="#projects">Add a project</a></li>
+          <li><a href="#plugin">Plugin changed</a></li>
+          <li><a href="#status">Is all well?</a></li>
+          <li><a href="#settings">Change settings</a></li>
+          <li><a href="#look">See what is connected</a></li>
+          <li><a href="#upgrade">Upgrade and roll back</a></li>
+          <li><a href="#offline">Offline</a></li>
+          <li><a href="#trouble">Troubleshooting</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <main class="guide" data-copy="Copy" data-copied="Copied">
+    <div class="wrap">
+      <section id="before" aria-labelledby="before-title">
+        <h2 id="before-title">Before you start</h2>
+        <div class="status" role="note">
+          <p><strong>Development preview.</strong> Complete real-human and mobile acceptance are not finished. Start with a disposable OpenCode project.</p>
+        </div>
+        <ul class="checklist">
+          <li><b>Linux with systemd, x86_64.</b> Developed on Ubuntu 24.04. Other architectures are not certified yet.</li>
+          <li><b>OpenCode already running</b> as a server under its own OS account, listening on loopback (V2 API; developed against 2.0.32).</li>
+          <li><b>A self-hosted Zulip</b> where you can create a bot and a private channel.</li>
+          <li><b>Root access</b> on that host, plus <code>curl</code> and <code>sha256sum</code>. Without Python 3.13 on the host, <code>install.py</code> fetches it with <code>uv</code>, or an <a href="#offline">offline bundle</a> carries it.</li>
+          <li><b>Disk and memory.</b> The bridge is limited to 1 GiB of memory. Plan disk for its database, encrypted files (2 GiB by default) and backups.</li>
+          <li><b>OpenCode stays untouched.</b> The bridge never installs, starts, restarts or upgrades OpenCode, never reads its database and never creates or copies a session to get past a problem.</li>
+        </ul>
+      </section>
+
+      <section id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install</h2>
+        <p class="intro">Run these on the host that already runs OpenCode. Each release carries an install bundle with the wheel, its SBOM, the hash-locked dependencies, the systemd units and <code>install.py</code>.</p>
+        <ol class="walk">
+          <li>
+            <h3>Download the bundle and check it</h3>
+            <div class="cmd"><pre><code>VERSION=0.1.5
+BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
+curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf jt-oz-bridge-$VERSION.tar.gz &amp;&amp; cd jt-oz-bridge-$VERSION</code></pre></div>
+            <p class="out"><b>What you see</b><code>jt-oz-bridge-0.1.5.tar.gz: OK</code>. Anything else means the file is not the published one: download it again, do not go on.</p>
+          </li>
+          <li>
+            <h3>Preview what the install will do</h3>
+            <div class="cmd"><pre><code>sudo ./install.py --plan</code></pre></div>
+            <p class="out"><b>What you see</b>One line per step, starting with <code>would</code>. Nothing is changed.</p>
+          </li>
+          <li>
+            <h3>Install and start</h3>
+            <div class="cmd"><pre><code>sudo ./install.py</code></pre></div>
+            <p>It checks every file against the bundle's <code>SHA256SUMS</code>, then creates the <code>jtoz</code> service user, a release venv, a short configuration, the encryption key and the database, and starts the service. An existing configuration, key and unit file are kept.</p>
+            <p class="out"><b>What you see at the end</b><code>jt-oz-bridge 0.1.5 is installed and running (every integration is off).</code> and a line asking you to back up <code>/etc/jt-oz-bridge/secrets/master.key</code>. Do it now, and keep it apart from the backups: no backup can be read without it. Then it asks <em>Connect Zulip now?</em> (see the next section).</p>
+          </li>
+          <li>
+            <h3>Check that it runs</h3>
+            <div class="cmd"><pre><code>systemctl is-active jt-oz-bridge
+curl -s http://127.0.0.1:8765/healthz
+curl -s http://127.0.0.1:8765/readyz</code></pre></div>
+            <p class="out"><b>What you see</b><code>active</code>, <code>{"status":"alive"}</code> and <code>{"ready":true,"mode":"foundation","agent_consumers":false}</code>. <em>foundation</em> means the service, configuration, key and database work, with no integration running yet.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="zulip" aria-labelledby="zulip-title">
+        <h2 id="zulip-title">Connect Zulip</h2>
+        <ol class="walk">
+          <li>
+            <h3>Create a bot in Zulip</h3>
+            <p>Personal settings → Bots → Add a new bot, type <b>Generic bot</b>. Do not give it administrator rights.</p>
+          </li>
+          <li>
+            <h3>Create a private channel</h3>
+            <p>Private, with protected history. Add the bot and only the people who may use the projects it serves: everyone in a channel can read its topics.</p>
+          </li>
+          <li>
+            <h3>Connect them in one command</h3>
+            <p>Press Enter when the install asks <em>Connect Zulip now?</em>, or run it later. <code>--plan</code> shows the same and changes nothing.</p>
+            <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py zulip</code></pre></div>
+            <ul>
+              <li>It asks for the Zulip address, the bot's email, the channel (default <code>jt-oz-bridge</code>) and the bot's API key, which it does not show and stores in a file only the service user can read.</li>
+              <li>With GET requests only, it checks that the account is a bot without administrator rights and that the channel is private and has the bot in it.</li>
+              <li>It writes the channel ID and the members' user IDs into the configuration itself, after the installed release validated the result. The previous file is kept as <code>config.toml.&lt;time&gt;</code>.</li>
+              <li>Run it again after the channel's members change. Repeat <code>--channel</code> for more channels.</li>
+            </ul>
+          </li>
+        </ol>
+      </section>
+
+      <section id="opencode" aria-labelledby="opencode-title">
+        <h2 id="opencode-title">Connect OpenCode</h2>
+        <div class="status" role="note">
+          <p><strong>Not packaged yet for a new host.</strong> The bridge reaches OpenCode only through a runtime manifest: GET-only evidence about the exact OpenCode build, its process and dataset, and the first conversation's rules, model settings and finished turns. <code>install.py project</code> adds a project to a bridge that already has such a manifest. No released tool writes the first one yet, so on a new host the OpenCode connection cannot be completed with the released tools. The bridge itself, the upgrade path and the Zulip connection do not depend on it.</p>
+        </div>
+        <p>What OpenCode needs either way: it runs under its own account and listens on loopback, for example <code>opencode serve --hostname 127.0.0.1 --port 4096</code>. Do not let anything restart it as part of the bridge setup. The manual steps are in <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/INSTALL.md">the full install guide</a>, section 11.</p>
+      </section>
+
+      <section id="projects" aria-labelledby="projects-title">
+        <h2 id="projects-title">Add a project, or turn more on</h2>
+        <p class="intro">On a bridge that is already connected to OpenCode, one command adds a project. Run it inside the release's bundle.</p>
+        <ol class="walk">
+          <li>
+            <h3>Preview every step</h3>
+            <div class="cmd"><pre><code>sudo ./install.py project &lt;project-id&gt; \
+    --session &lt;ses_...&gt; --directory &lt;workspace&gt; \
+    --native-project &lt;OpenCode project ID&gt; --plan</code></pre></div>
+          </li>
+          <li>
+            <h3>Run it</h3>
+            <div class="cmd"><pre><code>sudo ./install.py project &lt;project-id&gt; \
+    --session &lt;ses_...&gt; --directory &lt;workspace&gt; \
+    --native-project &lt;OpenCode project ID&gt;</code></pre></div>
+            <ul>
+              <li>It proves one existing session with read-only requests and controlled test files, merges the result into one runtime manifest, checks it with the release's own loader and switches in one short window.</li>
+              <li>If anything fails, the previous files are put back.</li>
+              <li>Add <code>--new-conversations</code>, <code>--subagents</code> or <code>--compact</code> to turn those on in the same run. A step that creates a permanent conversation or sends operator prompts stops after its GET-only plan and prints the exact flags that give the go-ahead; finished steps are kept, so the next run continues.</li>
+              <li>It refuses a bridge without a runtime manifest. It never compacts, never restarts OpenCode and never opens its database.</li>
+            </ul>
+          </li>
+        </ol>
+      </section>
+
+      <section id="plugin" aria-labelledby="plugin-title">
+        <h2 id="plugin-title">When an OpenCode plugin changed</h2>
+        <p class="intro">The bridge refuses to start when an approved OpenCode plugin's file no longer has its approved bytes. The stop notice in Zulip and the log name the file.</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py approve-plugin --plan   # only show
+sudo /opt/jt-oz-bridge/install.py approve-plugin</code></pre></div>
+        <p>It shows the whole file and what changed since the last approval. Read it. It approves only when you type the start of the new sha256 at a terminal, then writes the new hash, validates the configuration and restarts the bridge. If the bridge does not come back, the previous configuration is put back. Plugin bytes nobody approved are still refused.</p>
+      </section>
+
+      <section id="status" aria-labelledby="status-title">
+        <h2 id="status-title">Is all well?</h2>
+        <p class="intro">One read-only command answers in plain words, and says what to run when something needs you.</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py status
+sudo /opt/jt-oz-bridge/install.py status --json   # for scripts</code></pre></div>
+        <p>It covers the release in use and what <code>rollback</code> goes back to, the services and <code>/readyz</code>, whether OpenCode answers and Zulip is set up, whether approved plugins still match, what each project has turned on, how much work waits, what the last hour's log codes mean and whether they are normal, and free disk. Each problem ends with a <code>next:</code> line. Add <code>--lang zh-TW</code> or <code>--lang ja</code> for Traditional Chinese or Japanese; every <code>install.py</code> command also follows <code>JTOZ_LANG</code> or the locale, and <code>--json</code> stays English. It exits 0 when all is well and 4 when something needs you, and never prints a secret, address or email.</p>
+      </section>
+
+      <section id="settings" aria-labelledby="settings-title">
+        <h2 id="settings-title">Change settings</h2>
+        <p class="intro">No need to edit <code>config.toml</code> by hand for the common settings.</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py settings                     # show, then change by number
+sudo /opt/jt-oz-bridge/install.py settings --plan --set retention.finalized_payload_days=14
+sudo /opt/jt-oz-bridge/install.py settings --set i18n.default_timezone=Asia/Taipei</code></pre></div>
+        <p>It shows the configuration by ID and switch, never an address, email or secret. It changes the default language, the time zone, how long data is kept and the runtime features (any of them off; on only those that need no qualification of their own). Each change is validated by the running release, the previous file is kept as <code>config.toml.&lt;time&gt;</code> and the bridge restarted; if it does not come back, the previous file is put back. Everything else is refused with where to go instead: <code>install.py zulip</code>, <code>install.py project</code> or <code>approve-plugin</code>.</p>
+      </section>
+
+      <section id="look" aria-labelledby="look-title">
+        <h2 id="look-title">See what is connected</h2>
+        <p class="intro">Read-only commands on the OpenCode host. They read only the bridge's own records, show IDs rather than names and never print an email.</p>
+        <div class="cmd"><pre><code>jt-oz-bridge topics     # channels, topics, their conversations
+jt-oz-bridge access     # who may use it, what each project has on
+jt-oz-bridge sessions   # state of each conversation
+jt-oz-bridge doctor     # what is missing when not ready</code></pre></div>
+        <p class="muted"><code>topics</code> lists each topic's conversation, project, state, pause, pending work and last activity, and takes <code>--channel</code>, <code>--project</code> and <code>--all</code>. <code>access</code> lists the allowed people and channels, each person's roles per project, and per project whether new conversations, subagents, <code>!compact</code>, file returns and schedules are on. These commands go through the local observer, which an upgrade restarts with the new release. <code>sudo /opt/jt-oz-bridge/install.py topics</code> and <code>access</code> show the same lists with the names Zulip gives for the IDs (asked read-only with the bot's key; never an email), without directories or addresses; <code>--no-names</code> shows IDs only.</p>
+      </section>
+
+      <section id="upgrade" aria-labelledby="upgrade-title">
+        <h2 id="upgrade-title">Upgrade and roll back</h2>
+        <p class="intro">Run the new release's bundle the same way. OpenCode is never part of a bridge upgrade; work running in it continues while the bridge is stopped, and the bridge catches up afterwards.</p>
+        <ol class="walk">
+          <li>
+            <h3>Preview</h3>
+            <div class="cmd"><pre><code>tar -xzf jt-oz-bridge-&lt;version&gt;.tar.gz &amp;&amp; cd jt-oz-bridge-&lt;version&gt;
+sudo ./install.py --plan</code></pre></div>
+            <p class="out"><b>What you see</b>The release in use, the new one, and whether the database schema changes.</p>
+          </li>
+          <li>
+            <h3>Upgrade</h3>
+            <div class="cmd"><pre><code>sudo ./install.py stage   # optional: install it beside the running one now
+sudo ./install.py</code></pre></div>
+            <p>It installs the new release beside the running one, waits for messages still being sent, backs up the database, switches, starts the bridge, waits for <code>/readyz</code>, starts the observer and watches both for two minutes. A failure before a schema change switches back by itself.</p>
+            <p class="out"><b>What you see at the end</b><code>UPGRADED to &lt;version&gt;.</code> and where the previous release stays.</p>
+          </li>
+          <li>
+            <h3>Roll back if you need to</h3>
+            <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py rollback</code></pre></div>
+            <p>This undoes the last upgrade, as long as that upgrade did not change the schema. After a schema change, restore the backup instead (<a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/UPGRADE.md">upgrade guide</a>).</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="offline" aria-labelledby="offline-title">
+        <h2 id="offline-title">Offline (air-gapped) host</h2>
+        <p>On a connected machine of the same architecture, unpack the bundle and add everything the host will need:</p>
+        <div class="cmd"><pre><code>./install.py download --with-python --with-uv</code></pre></div>
+        <p>This adds the dependency wheels, CPython 3.13 and <code>uv</code>, and rewrites <code>SHA256SUMS</code>. Carry the directory to the host and run <code>sudo ./install.py</code> there; it installs without network.</p>
+      </section>
+
+      <section id="trouble" aria-labelledby="trouble-title">
+        <h2 id="trouble-title">Troubleshooting</h2>
+        <div class="table">
+          <table>
+            <thead><tr><th>You see</th><th>Check</th></tr></thead>
+            <tbody>
+              <tr><td><code>Configuration/operation rejected</code></td><td>Run <code>jt-oz-bridge validate</code> as <code>jtoz</code>. Secret files must be mode 600 and owned by <code>jtoz</code>. The message deliberately leaves out the submitted values.</td></tr>
+              <tr><td>The service exits right away</td><td><code>journalctl -u jt-oz-bridge -n 50</code>. Was <code>migrate</code> run with this release? Is the Python interpreter outside <code>/root</code> and <code>/home</code>?</td></tr>
+              <tr><td><code>/readyz</code> answers 503</td><td>The database, lease or runtime is not ready yet; read the journal. Once a project is connected, <code>jt-oz-bridge doctor</code> says which part is missing.</td></tr>
+              <tr><td><code>--require-hashes</code> fails</td><td>The file does not match the lock. Do not remove the flag; fetch the file again.</td></tr>
+              <tr><td>A ⚠️ notice in the topic <code>Bridge 狀態</code></td><td>The bridge stopped and did not come back by itself within four minutes. The notice says why; for a changed plugin, see <a href="#plugin">above</a>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="more" aria-labelledby="more-title">
+        <h2 id="more-title">More detail</h2>
+        <div class="next">
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/INSTALL.md"><b>Full install guide</b><span>Every step by hand, requirements, layout and the SBOM check.</span></a>
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/UNINSTALL.md"><b>Uninstall</b><span>Remove units, releases, state and secrets; what stays in Zulip and OpenCode.</span></a>
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/OPERATIONS_SOP.md"><b>Operations</b><span>Daily checks, onboarding a project, stop notices and what they mean.</span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Copyright © 2026 Jason Tools. Licensed under <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/LICENSE">GPL-3.0-only</a>.</span>
+      <span>jt-oz-bridge 0.1.5, development preview</span>
+    </div>
+  </footer>
+</body>
+</html>

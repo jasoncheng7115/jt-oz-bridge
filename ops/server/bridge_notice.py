@@ -49,11 +49,13 @@ TEXT = {
         "must review the change first. This topic says so again once it is back."
     ),
     "plugin_changed": (
-        "⚠️ Bridge 已停止：OpenCode 的外掛剛更新（例如稽核外掛），"
-        "要管理員全文重新審核後才能恢復。期間訊息不會處理；恢復後這裡會再通知。\n"
+        "⚠️ Bridge 已停止：OpenCode 的外掛剛更新（例如稽核外掛）。"
+        "管理員全文審閱後，執行 `sudo /opt/jt-oz-bridge/install.py approve-plugin` 就會恢復。"
+        "期間訊息不會處理；恢復後這裡會再通知。\n"
         "Bridge stopped because an OpenCode plugin was just updated (for example an audit "
-        "plugin). An administrator must review it in full first. This topic says so "
-        "again once it is back."
+        "plugin). An administrator reads it in full, then runs "
+        "`sudo /opt/jt-oz-bridge/install.py approve-plugin` to bring Bridge back. This topic "
+        "says so again once it is back."
     ),
     "zulip_changed": (
         "⚠️ Bridge 已停止：Zulip 已升級成這一版 Bridge 還沒確認過的版本。"
@@ -144,14 +146,18 @@ def journal_cause() -> str | None:
     return last_cause(journal())
 
 
-def changed_plugins(config: dict[str, Any]) -> list[str]:
-    """Approved observer plugins whose file no longer has the approved sha256."""
+def changed_plugins(config: dict[str, Any], key: str = "id") -> list[str]:
+    """Approved observer plugins (their `key`) whose file no longer has the approved sha256."""
     changed = []
     for backend in config.get("opencode_backends", []):
         for plugin in backend.get("observer_plugins", []):
             if file_sha256(str(plugin.get("path"))) != plugin.get("sha256"):
-                changed.append(str(plugin.get("id")))
+                changed.append(str(plugin.get(key)))
     return changed
+
+
+# A plugin path is shown only when it is a plain absolute path, never other text.
+PLUGIN_PATH = re.compile(r"/[A-Za-z0-9._/+-]{1,255}")
 
 
 def classify(
@@ -171,10 +177,20 @@ def classify(
     return "stopped"
 
 
-def notice(kind: str, cause: str | None, release: tuple[str, str, str] | None = None) -> str:
+def notice(
+    kind: str,
+    cause: str | None,
+    release: tuple[str, str, str] | None = None,
+    plugins: list[str] | None = None,
+) -> str:
+    text = TEXT[kind]
+    if kind == "plugin_changed":
+        for path in plugins or []:
+            shown = path if PLUGIN_PATH.fullmatch(path) and ".." not in path else "?"
+            text += f"\n外掛 / Plugin: `{shown}`"
     if cause is None or kind == "recovered":
-        return TEXT[kind]
-    text = TEXT[kind] + f"\n原因代碼 / Reason code: `{cause}`"
+        return text
+    text += f"\n原因代碼 / Reason code: `{cause}`"
     if kind == "zulip_changed" and release is not None:
         live, level, qualified = release
         text += (
@@ -316,18 +332,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     cause = journal_cause()
     try:
-        plugins = changed_plugins(tomllib.loads(BRIDGE_CONFIG.read_text()))
+        plugins = changed_plugins(tomllib.loads(BRIDGE_CONFIG.read_text()), "path")
     except (OSError, ValueError):
         plugins = []
     kind = classify(json.loads(OWNER_CONFIG.read_text()), cause, plugins)
     release = last_release(journal()) if kind == "zulip_changed" else None
     if args.dry_run:
         print(kind)
-        print(notice(kind, cause, release))
+        print(notice(kind, cause, release, plugins))
         return 0
     if already_sent(args.state, kind):
         return 0
-    send(args.topic, notice(kind, cause, release))
+    send(args.topic, notice(kind, cause, release, plugins))
     remember(args.state, kind)
     return 0
 

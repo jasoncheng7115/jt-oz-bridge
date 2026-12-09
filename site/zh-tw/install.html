@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>安裝指南 · jt-oz-bridge</title>
+  <meta name="description" content="一步一步把 jt-oz-bridge 裝在 OpenCode 旁邊、連接 Zulip、加入專案、升級與退回。">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <script src="../assets/lang.js"></script>
+  <script src="../assets/copy.js"></script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="alternate" hreflang="en" href="../install.html">
+  <link rel="alternate" hreflang="zh-Hant-TW" href="install.html">
+  <link rel="alternate" hreflang="ja" href="../ja/install.html">
+</head>
+<body>
+  <!-- Repository base for every document link on this page: https://github.com/jasoncheng7115/jt-oz-bridge -->
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="../assets/favicon.svg" alt="" width="24" height="24">jt-oz-bridge</a>
+      <nav class="nav" aria-label="章節">
+        <a href="./">首頁</a>
+        <a href="#before">開始之前</a>
+        <a href="#install">安裝</a>
+        <a href="#zulip">Zulip</a>
+        <a href="#projects">專案</a>
+        <a href="#upgrade">升級</a>
+        <a href="https://github.com/jasoncheng7115/jt-oz-bridge">GitHub</a>
+      </nav>
+      <details class="lang">
+        <summary aria-label="語言：繁體中文"><svg class="lang-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13M8 1.5c2 2 2.8 4.2 2.8 6.5S10 12.5 8 14.5M8 1.5C6 3.5 5.2 5.7 5.2 8S6 12.5 8 14.5"/></svg><span>繁體中文</span><svg class="lang-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></summary>
+        <div class="lang-menu">
+          <a href="../install.html" hreflang="en" lang="en">English</a>
+          <a href="install.html" hreflang="zh-Hant-TW" lang="zh-Hant-TW" aria-current="page">繁體中文</a>
+          <a href="../ja/install.html" hreflang="ja" lang="ja">日本語</a>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div class="hero page">
+    <div class="wrap">
+      <div>
+        <p class="version"><b>v0.1.5</b> 開發預覽版</p>
+        <p class="kicker">安裝指南</p>
+        <h1>一步一步安裝 jt-oz-bridge</h1>
+        <p class="lead">在已經跑著 OpenCode 的 Linux 主機上，一個指令就能把橋接裝成 systemd 服務，再一個指令連上你的 Zulip。整個過程不需要手動編輯設定檔，每一步都可以先用 <code>--plan</code> 預覽。</p>
+        <ul class="toc" aria-label="本頁內容">
+          <li><a href="#before">開始之前</a></li>
+          <li><a href="#install">安裝</a></li>
+          <li><a href="#zulip">連接 Zulip</a></li>
+          <li><a href="#opencode">連接 OpenCode</a></li>
+          <li><a href="#projects">加入專案</a></li>
+          <li><a href="#plugin">外掛變更</a></li>
+          <li><a href="#status">一切正常嗎？</a></li>
+          <li><a href="#settings">修改設定</a></li>
+          <li><a href="#look">查看連線狀況</a></li>
+          <li><a href="#upgrade">升級與退回</a></li>
+          <li><a href="#offline">離線安裝</a></li>
+          <li><a href="#trouble">疑難排解</a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <main class="guide" data-copy="複製" data-copied="已複製">
+    <div class="wrap">
+      <section id="before" aria-labelledby="before-title">
+        <h2 id="before-title">開始之前</h2>
+        <div class="status" role="note">
+          <p><strong>開發預覽版。</strong>完整的真人與手機驗收尚未完成，請先用拋棄式的 OpenCode 專案開始。</p>
+        </div>
+        <ul class="checklist">
+          <li><b>有 systemd 的 Linux，x86_64。</b>在 Ubuntu 24.04 上開發，其他架構尚未驗證。</li>
+          <li><b>OpenCode 已經在執行</b>：以伺服器模式、用它自己的作業系統帳號執行，只聽 loopback（V2 API；開發時對應 2.0.32）。</li>
+          <li><b>自建的 Zulip</b>，而且你能在上面建立 bot 和私人頻道。</li>
+          <li><b>這台主機的 root 權限</b>，以及 <code>curl</code> 和 <code>sha256sum</code>。主機沒有 Python 3.13 時，<code>install.py</code> 會用 <code>uv</code> 下載，或由<a href="#offline">離線安裝包</a>帶過去。</li>
+          <li><b>磁碟與記憶體。</b>橋接的記憶體上限是 1 GiB。磁碟要預留給它的資料庫、加密檔案（預設 2 GiB）與備份。</li>
+          <li><b>OpenCode 不會被動到。</b>橋接永遠不會安裝、啟動、重啟或升級 OpenCode，永遠不讀它的資料庫，也不會為了繞過問題而建立或複製 session。</li>
+        </ul>
+      </section>
+
+      <section id="install" aria-labelledby="install-title">
+        <h2 id="install-title">安裝</h2>
+        <p class="intro">以下在已執行 OpenCode 的主機上操作。每個版本都附有安裝包，裡面有 wheel、它的 SBOM、鎖定雜湊的相依套件、systemd units 和 <code>install.py</code>。</p>
+        <ol class="walk">
+          <li>
+            <h3>下載安裝包並核對</h3>
+            <div class="cmd"><pre><code>VERSION=0.1.5
+BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
+curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf jt-oz-bridge-$VERSION.tar.gz &amp;&amp; cd jt-oz-bridge-$VERSION</code></pre></div>
+            <p class="out"><b>你會看到</b><code>jt-oz-bridge-0.1.5.tar.gz: OK</code>。出現其他結果表示檔案不是發布的那一份：請重新下載，不要繼續。</p>
+          </li>
+          <li>
+            <h3>先預覽安裝會做什麼</h3>
+            <div class="cmd"><pre><code>sudo ./install.py --plan</code></pre></div>
+            <p class="out"><b>你會看到</b>每一步一行，以 <code>would</code> 開頭。不會做任何變更。</p>
+          </li>
+          <li>
+            <h3>安裝並啟動</h3>
+            <div class="cmd"><pre><code>sudo ./install.py</code></pre></div>
+            <p>它先用安裝包的 <code>SHA256SUMS</code> 核對每個檔案，再建立 <code>jtoz</code> 服務帳號、版本 venv、一份簡短的設定、加密金鑰與資料庫，然後啟動服務。已存在的設定、金鑰與 unit 檔都會保留。</p>
+            <p class="out"><b>最後你會看到</b><code>jt-oz-bridge 0.1.5 is installed and running (every integration is off).</code>，以及提醒你備份 <code>/etc/jt-oz-bridge/secrets/master.key</code> 的一行。請立刻備份，並和其他備份分開存放：少了它，任何備份都無法讀取。接著它會問 <em>Connect Zulip now?</em>（見下一節）。</p>
+          </li>
+          <li>
+            <h3>確認服務在執行</h3>
+            <div class="cmd"><pre><code>systemctl is-active jt-oz-bridge
+curl -s http://127.0.0.1:8765/healthz
+curl -s http://127.0.0.1:8765/readyz</code></pre></div>
+            <p class="out"><b>你會看到</b><code>active</code>、<code>{"status":"alive"}</code> 與 <code>{"ready":true,"mode":"foundation","agent_consumers":false}</code>。<em>foundation</em> 表示服務、設定、金鑰與資料庫都正常，只是還沒有任何整合在執行。</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="zulip" aria-labelledby="zulip-title">
+        <h2 id="zulip-title">連接 Zulip</h2>
+        <ol class="walk">
+          <li>
+            <h3>在 Zulip 建立 bot</h3>
+            <p>個人設定 → Bots → 新增 bot，類型選 <b>Generic bot</b>。不要給它管理員權限。</p>
+          </li>
+          <li>
+            <h3>建立私人頻道</h3>
+            <p>設成私人、保護歷史紀錄。只加入 bot 和可以使用它所服務專案的人：頻道裡的每個人都看得到所有話題。</p>
+          </li>
+          <li>
+            <h3>一個指令連起來</h3>
+            <p>安裝程式問 <em>Connect Zulip now?</em> 時按 Enter，或之後再執行。加上 <code>--plan</code> 只顯示、不變更。</p>
+            <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py zulip</code></pre></div>
+            <ul>
+              <li>它會詢問 Zulip 網址、bot 的 email、頻道（預設 <code>jt-oz-bridge</code>）和 bot 的 API 金鑰；金鑰不會顯示，存進只有服務帳號能讀的檔案。</li>
+              <li>只用 GET 請求確認這個帳號是沒有管理員權限的 bot，頻道是私人的，而且 bot 在裡面。</li>
+              <li>用已安裝的版本驗證過後，它自己把頻道 ID 和成員的使用者 ID 寫進設定。原本的檔案保留為 <code>config.toml.&lt;時間&gt;</code>。</li>
+              <li>頻道成員變動後再執行一次。要多個頻道就重複 <code>--channel</code>。</li>
+            </ul>
+          </li>
+        </ol>
+      </section>
+
+      <section id="opencode" aria-labelledby="opencode-title">
+        <h2 id="opencode-title">連接 OpenCode</h2>
+        <div class="status" role="note">
+          <p><strong>新主機還無法用現有工具完成。</strong>橋接只透過 runtime manifest 連到 OpenCode：裡面是只用 GET 取得的證據，涵蓋確切的 OpenCode 版本、它的行程與資料集，以及第一個對話的規則、模型設定和已完成的回合。<code>install.py project</code> 是在已有這份 manifest 的橋接上再加一個專案；目前還沒有任何已發布的工具能寫出第一份，所以在新主機上還無法用已發布的工具完成 OpenCode 連線。橋接本身、升級和 Zulip 連線都不受影響。</p>
+        </div>
+        <p>無論如何 OpenCode 都需要：用它自己的帳號執行、只聽 loopback，例如 <code>opencode serve --hostname 127.0.0.1 --port 4096</code>。設定橋接時不要讓任何東西重啟它。手動步驟見<a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/INSTALL_zh-tw.md">完整安裝指南</a>第 11 節。</p>
+      </section>
+
+      <section id="projects" aria-labelledby="projects-title">
+        <h2 id="projects-title">加入專案，或開啟更多功能</h2>
+        <p class="intro">橋接已經連上 OpenCode 之後，一個指令就能加入專案。請在該版本的安裝包目錄裡執行。</p>
+        <ol class="walk">
+          <li>
+            <h3>先預覽每一步</h3>
+            <div class="cmd"><pre><code>sudo ./install.py project &lt;project-id&gt; \
+    --session &lt;ses_...&gt; --directory &lt;workspace&gt; \
+    --native-project &lt;OpenCode project ID&gt; --plan</code></pre></div>
+          </li>
+          <li>
+            <h3>執行</h3>
+            <div class="cmd"><pre><code>sudo ./install.py project &lt;project-id&gt; \
+    --session &lt;ses_...&gt; --directory &lt;workspace&gt; \
+    --native-project &lt;OpenCode project ID&gt;</code></pre></div>
+            <ul>
+              <li>它用唯讀請求和受控的測試檔確認一個既有的 session，把結果合併成一份 runtime manifest，用該版本自己的載入器檢查後，在一個短時段內切換。</li>
+              <li>任何一步失敗，都會放回原本的檔案。</li>
+              <li>加上 <code>--new-conversations</code>、<code>--subagents</code> 或 <code>--compact</code>，同一次就一起開啟。會建立永久對話或送出 operator 提示的步驟，在只用 GET 的 plan 之後會先停下，並印出表示同意要加的參數；已完成的步驟會保留，下次執行從停下處繼續。</li>
+              <li>橋接還沒有 runtime manifest 時它會拒絕執行。它不會自己壓縮對話，也不會重啟 OpenCode 或開啟它的資料庫。</li>
+            </ul>
+          </li>
+        </ol>
+      </section>
+
+      <section id="plugin" aria-labelledby="plugin-title">
+        <h2 id="plugin-title">OpenCode 外掛變更時</h2>
+        <p class="intro">已核准的 OpenCode 外掛檔案內容和核准時不同，橋接會拒絕啟動。Zulip 上的停止通知和記錄都會寫出是哪個檔案。</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py approve-plugin --plan   # 只顯示
+sudo /opt/jt-oz-bridge/install.py approve-plugin</code></pre></div>
+        <p>它會列出整個檔案，以及和上次核准相比改了哪裡，請先讀過。你要在終端機上輸入新 sha256 的開頭才算核准，接著它寫入新的雜湊、驗證設定並重新啟動橋接；橋接沒有恢復時會放回原本的設定。沒人核准過的外掛內容，橋接照樣拒絕。</p>
+      </section>
+
+      <section id="status" aria-labelledby="status-title">
+        <h2 id="status-title">一切正常嗎？</h2>
+        <p class="intro">一個唯讀指令用白話回答；需要你處理時，直接告訴你要執行什麼。</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py status
+sudo /opt/jt-oz-bridge/install.py status --json   # 給程式用</code></pre></div>
+        <p>內容包括：使用中的版本與 <code>rollback</code> 會回到哪一版、服務與 <code>/readyz</code>、OpenCode 是否回應、Zulip 是否設定好、已核准的外掛是否仍相符、各專案開了哪些功能、有多少工作在等、最近一小時記錄代碼的意思與是否正常，以及磁碟剩餘空間。每個問題後面都有一行 <code>next:</code>。 加上 <code>--lang zh-TW</code> 或 <code>--lang ja</code> 就用繁體中文或日文顯示；每個 <code>install.py</code> 指令也會依 <code>JTOZ_LANG</code> 或系統語系，<code>--json</code> 維持英文。一切正常時結束碼為 0，需要你處理時為 4；絕不印出密碼、位址或 email。</p>
+      </section>
+
+      <section id="settings" aria-labelledby="settings-title">
+        <h2 id="settings-title">修改設定</h2>
+        <p class="intro">常用的設定不必再手動編輯 <code>config.toml</code>。</p>
+        <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py settings                     # 先顯示，再依編號修改
+sudo /opt/jt-oz-bridge/install.py settings --plan --set retention.finalized_payload_days=14
+sudo /opt/jt-oz-bridge/install.py settings --set i18n.default_timezone=Asia/Taipei</code></pre></div>
+        <p>它用 ID 與開關列出設定，絕不顯示位址、email 或密碼。可以修改預設語言、時區、資料保留天數與執行功能（任何功能都能關；只有不需另外驗證資格的才能開）。每次修改都由執行中的版本驗證、原本的檔案保留為 <code>config.toml.&lt;時間&gt;</code>，再重新啟動橋接；橋接沒有恢復時會放回原本的檔案。其他設定一律拒絕，並指向該用的指令：<code>install.py zulip</code>、<code>install.py project</code> 或 <code>approve-plugin</code>。</p>
+      </section>
+
+      <section id="look" aria-labelledby="look-title">
+        <h2 id="look-title">查看連線狀況</h2>
+        <p class="intro">在 OpenCode 主機上執行的唯讀指令。它們只讀橋接自己的紀錄，顯示 ID 而不是名稱，絕不印出 email。</p>
+        <div class="cmd"><pre><code>jt-oz-bridge topics     # 頻道、話題與各自的對話
+jt-oz-bridge access     # 誰可以用，各專案開了什麼
+jt-oz-bridge sessions   # 每個對話的狀態
+jt-oz-bridge doctor     # 沒就緒時缺了哪一塊</code></pre></div>
+        <p class="muted"><code>topics</code> 列出每個話題綁定的對話、專案、狀態、是否暫停、待處理工作與最近活動，可加 <code>--channel</code>、<code>--project</code> 與 <code>--all</code>。<code>access</code> 列出允許的人與頻道、每個人在各專案的角色，以及每個專案是否開了開新對話、子 agent、<code>!compact</code>、檔案回傳與排程。這些指令都經由本機 observer，升級時它會隨新版本重新啟動。<code>sudo /opt/jt-oz-bridge/install.py topics</code> 和 <code>access</code> 列出相同的清單，並在 ID 旁顯示 Zulip 提供的名稱（用 bot 的金鑰唯讀查詢，絕不含 email），不列目錄與位址；加 <code>--no-names</code> 只列 ID。</p>
+      </section>
+
+      <section id="upgrade" aria-labelledby="upgrade-title">
+        <h2 id="upgrade-title">升級與退回</h2>
+        <p class="intro">用新版本的安裝包照同樣方式執行。OpenCode 永遠不在橋接升級的範圍內；橋接停止期間，OpenCode 裡的工作照常進行，橋接回來後會補上。</p>
+        <ol class="walk">
+          <li>
+            <h3>預覽</h3>
+            <div class="cmd"><pre><code>tar -xzf jt-oz-bridge-&lt;version&gt;.tar.gz &amp;&amp; cd jt-oz-bridge-&lt;version&gt;
+sudo ./install.py --plan</code></pre></div>
+            <p class="out"><b>你會看到</b>目前使用的版本、新版本，以及資料庫結構是否會變更。</p>
+          </li>
+          <li>
+            <h3>升級</h3>
+            <div class="cmd"><pre><code>sudo ./install.py stage   # 選用：先裝在執行中的版本旁邊
+sudo ./install.py</code></pre></div>
+            <p>它把新版本裝在執行中的版本旁邊，等還在送出的訊息送完，備份資料庫、切換、啟動橋接、等 <code>/readyz</code>、啟動 observer，並觀察兩者兩分鐘。資料庫結構變更之前失敗，會自己切回原版本。</p>
+            <p class="out"><b>最後你會看到</b><code>UPGRADED to &lt;version&gt;.</code>，以及前一個版本保留在哪裡。</p>
+          </li>
+          <li>
+            <h3>需要時退回</h3>
+            <div class="cmd"><pre><code>sudo /opt/jt-oz-bridge/install.py rollback</code></pre></div>
+            <p>只要上一次升級沒有變更資料庫結構，這就能還原上一次升級。結構變更過，請改為還原備份（見<a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/UPGRADE_zh-tw.md">升級指南</a>）。</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="offline" aria-labelledby="offline-title">
+        <h2 id="offline-title">離線（隔離網路）主機</h2>
+        <p>在一台架構相同、可連網的機器上解開安裝包，把主機需要的東西都加進來：</p>
+        <div class="cmd"><pre><code>./install.py download --with-python --with-uv</code></pre></div>
+        <p>它會加入相依套件的 wheel、CPython 3.13 與 <code>uv</code>，並重寫 <code>SHA256SUMS</code>。把整個目錄帶到主機上執行 <code>sudo ./install.py</code>，不需要網路。</p>
+      </section>
+
+      <section id="trouble" aria-labelledby="trouble-title">
+        <h2 id="trouble-title">疑難排解</h2>
+        <div class="table">
+          <table>
+            <thead><tr><th>你看到</th><th>檢查</th></tr></thead>
+            <tbody>
+              <tr><td><code>Configuration/operation rejected</code></td><td>以 <code>jtoz</code> 執行 <code>jt-oz-bridge validate</code>。秘密檔案必須是 600 權限、擁有者為 <code>jtoz</code>。訊息刻意不顯示送出的值。</td></tr>
+              <tr><td>服務一啟動就結束</td><td><code>journalctl -u jt-oz-bridge -n 50</code>。是否用這個版本執行過 <code>migrate</code>？Python 是否放在 <code>/root</code> 與 <code>/home</code> 之外？</td></tr>
+              <tr><td><code>/readyz</code> 回 503</td><td>資料庫、租約或 runtime 還沒就緒，請看 journal。連上專案之後，<code>jt-oz-bridge doctor</code> 會說明缺了哪一塊。</td></tr>
+              <tr><td><code>--require-hashes</code> 失敗</td><td>檔案和鎖定的不符。不要拿掉這個參數，請重新取得檔案。</td></tr>
+              <tr><td>話題 <code>Bridge 狀態</code> 出現 ⚠️ 通知</td><td>橋接停止，而且四分鐘內沒有自己恢復。通知會寫出原因；外掛變更請見<a href="#plugin">上方</a>。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="more" aria-labelledby="more-title">
+        <h2 id="more-title">更多細節</h2>
+        <div class="next">
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/INSTALL_zh-tw.md"><b>完整安裝指南</b><span>每一步的手動做法、需求、目錄配置與 SBOM 檢查。</span></a>
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/UNINSTALL_zh-tw.md"><b>移除</b><span>移除 units、版本、狀態與秘密；哪些會留在 Zulip 與 OpenCode。</span></a>
+          <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/docs/OPERATIONS_SOP_zh-tw.md"><b>維運</b><span>日常檢查、加入專案、停止通知與它們的意思。</span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Copyright © 2026 Jason Tools。採用 <a href="https://github.com/jasoncheng7115/jt-oz-bridge/blob/main/LICENSE">GPL-3.0-only</a> 授權。</span>
+      <span>jt-oz-bridge 0.1.5 開發預覽版</span>
+    </div>
+  </footer>
+</body>
+</html>

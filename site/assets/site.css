@@ -1113,6 +1113,223 @@ footer .wrap {
   justify-content: space-between;
 }
 
+/* Install guide page (install.html) */
+
+.hero.page {
+  padding: 48px 0 44px;
+}
+
+.hero.page .wrap {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hero.page .lead {
+  max-width: 760px;
+}
+
+.toc {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.toc a {
+  display: inline-block;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.toc a:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.guide section {
+  scroll-margin-top: 72px;
+}
+
+.guide #install,
+.guide #projects,
+.guide #upgrade,
+.guide #trouble {
+  background: var(--band);
+  box-shadow: 0 0 0 100vmax var(--band);
+  clip-path: inset(0 -100vmax);
+}
+
+.checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+
+.checklist li {
+  position: relative;
+  padding-left: 30px;
+}
+
+.checklist li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  top: 0.15em;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.walk {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: walk;
+  display: grid;
+  gap: 18px;
+}
+
+.walk > li {
+  counter-increment: walk;
+  position: relative;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 20px 22px 20px 70px;
+}
+
+.walk > li::before {
+  content: counter(walk);
+  position: absolute;
+  left: 20px;
+  top: 18px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--blue));
+  color: #fff;
+  font-weight: 700;
+}
+
+.walk h3 {
+  font-size: 18px;
+  margin: 4px 0 8px;
+}
+
+.walk ul {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.walk li li {
+  margin-bottom: 4px;
+}
+
+.cmd {
+  position: relative;
+  margin: 12px 0;
+}
+
+.cmd pre {
+  padding-right: 76px;
+}
+
+.copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 10px;
+  border: 1px solid rgba(223, 231, 238, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--pre-text);
+  font: 600 12px/1.6 var(--font);
+  cursor: pointer;
+}
+
+.copy:hover,
+.copy:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.out {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-left: 4px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--accent-soft);
+  font-size: 15px;
+}
+
+.out b {
+  display: block;
+  font-size: 13px;
+  color: var(--accent-strong);
+}
+
+.out code {
+  background: rgba(255, 255, 255, 0.7);
+  overflow-wrap: anywhere;
+}
+
+.guide .status {
+  margin: 0 0 24px;
+}
+
+.guide .table td:first-child {
+  white-space: normal;
+}
+
+.next {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.next a {
+  display: block;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.next a:hover {
+  border-color: var(--accent);
+}
+
+.next b {
+  display: block;
+  color: var(--accent);
+}
+
+.next span {
+  color: var(--muted);
+  font-size: 15px;
+}
+
 @media (max-width: 920px) {
   .hero .wrap {
     grid-template-columns: minmax(0, 1fr);
@@ -1153,6 +1370,19 @@ footer .wrap {
 }
 
 @media (max-width: 720px) {
+  .checklist,
+  .next {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .walk > li {
+    padding: 64px 16px 18px;
+  }
+
+  .hero.page {
+    padding: 32px 0 30px;
+  }
+
   .hero {
     padding: 36px 0 40px;
   }

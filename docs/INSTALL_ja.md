@@ -2,7 +2,7 @@
 
 [English](INSTALL.md) · [繁體中文](INSTALL_zh-tw.md) · 日本語 · [アップグレード](UPGRADE_ja.md) · [アンインストール](UNINSTALL_ja.md) · [概要](../README_ja.md)
 
-このガイドでは、すでに OpenCode が動いている Linux ホストに、ブリッジを systemd サービスとしてインストールします。インターネットから、またはオフライン（エアギャップ）バンドルからインストールできます。jt-oz-bridge `0.1.4` は**開発プレビュー**であり、実際の利用者とモバイルでの受け入れは完了していません。まずは使い捨ての OpenCode プロジェクトで始めてください。
+このガイドでは、すでに OpenCode が動いている Linux ホストに、ブリッジを systemd サービスとしてインストールします。インターネットから、またはオフライン（エアギャップ）バンドルからインストールできます。jt-oz-bridge `0.1.5` は**開発プレビュー**であり、実際の利用者とモバイルでの受け入れは完了していません。まずは使い捨ての OpenCode プロジェクトで始めてください。
 
 ブリッジが OpenCode をインストール、起動、再起動、アップグレードすることはなく、OpenCode のデータベースを読むことも、問題を回避するためにセッションを作成またはコピーすることもありません。インストール作業中もこの原則を守ってください。
 
@@ -13,7 +13,7 @@ OpenCode が動いているホストで、3 つの手順を行います。
 **1. インストール。** 各リリースにはインストールバンドル `jt-oz-bridge-<version>.tar.gz` が付いています。中身は wheel、その SBOM、ハッシュ固定の依存パッケージ、systemd ユニット、`install.py` です。
 
 ```sh
-VERSION=0.1.4
+VERSION=0.1.5
 BASE=https://github.com/jasoncheng7115/jt-oz-bridge/releases/download/v$VERSION
 curl -fL -O "$BASE/jt-oz-bridge-$VERSION.tar.gz" -O "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
@@ -28,6 +28,10 @@ sudo ./install.py
 **3. OpenCode の接続。** 新しいホストではまだツール化されていません。[OpenCode](#opencode) を参照してください。
 
 どの手順でも設定ファイルを手で編集する必要はありません。`install.py` が書く設定は鍵ファイルの場所だけで、ほかの設定はすべて既定値のままです。バンドルの `config.example.toml` に全設定が載っているので、変えたい項目だけ 1 行追加します。
+
+**あとから設定を変えるとき。** `sudo /opt/jt-oz-bridge/install.py settings` は設定をわかりやすい言葉で一覧にし、端末ではよく変える項目を番号で変更できます。既定の言語、タイムゾーン、データの保存期間、ランタイム機能を無効にすることです。`--set KEY=VALUE` でスクリプトから同じことができ、`--plan` は変更を表示するだけです。結果を検証し、元のファイルを残してから Bridge を再起動し、Bridge が戻らなければ元のファイルに戻します（[Operations](OPERATIONS_SOP.md#settings)（英語））。
+
+**言語。** `install.py` は英語、繁体字中国語、日本語で表示します。`--lang en|zh-TW|ja` に従い、指定がなければ `JTOZ_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` のうち最初に設定されているものを使います（`zh_TW` または `zh_Hant` は繁体字中国語、`ja` は日本語、それ以外は英語）。コマンド、設定キー、ID、コード名はそのままで、`status --json` は英語のままです。
 
 **オフライン。** 同じアーキテクチャのネットワークにつながるマシンでバンドルを展開し、`./install.py download --with-python --with-uv` を実行します。依存パッケージの wheel、CPython 3.13、`uv` が追加され、`SHA256SUMS` が書き直されます。このディレクトリをホストに運び、`sudo ./install.py` を実行すれば、ネットワークなしでインストールできます。
 
@@ -191,7 +195,7 @@ PY=$(echo /opt/jt-oz-bridge/python/cpython-3.13.*/bin/python3.13)
 ```sh
 cd /path/to/jt-oz-bridge-<version>
 sha256sum -c SHA256SUMS
-VERSION=0.1.4
+VERSION=0.1.5
 WHEEL=jt_oz_bridge-$VERSION-py3-none-any.whl
 SHA=$(sha256sum "$WHEEL" | cut -d' ' -f1)
 R=/opt/jt-oz-bridge/releases/$SHA
@@ -307,6 +311,10 @@ systemctl enable --now jt-oz-bridge
 
 ## 10. スモークチェック
 
+`sudo /opt/jt-oz-bridge/install.py status` は、下のチェックすべてとそれ以上を読み取り専用の 1 コマンドで行います。リリースとロールバック先、サービスと `/readyz`、OpenCode と Zulip、承認済みプラグイン、各プロジェクトで有効な機能、待機中の作業、直近 1 時間の journal コードの平易な説明、空きディスクです。問題ごとに次に実行するコマンドを示し、すべて正常なら終了コード 0、対応が必要なら 4 を返します（スクリプト向けに `--json`）。手動では：
+
+ブリッジは Zulip の ID しか保存しません。`status`、`settings`、およびインストーラー自身の `sudo /opt/jt-oz-bridge/install.py topics` と `access`（`jt-oz-bridge topics`、`access` と同じ一覧で、ディレクトリやアドレスは表示しません）は、ID の横に名前を表示します。ボットのキーで設定済みの Zulip サーバーに読み取り専用で問い合わせ、各人のフルネームと各チャンネルの名前だけを取得し、メールアドレスは取得しません。誰かが付けた名前は制御文字と方向制御文字を除いて表示します。Zulip が数秒以内に応答しなければ ID のみを表示し、1 行の注記を付けます。`--no-names` を付けると問い合わせません。
+
 ```sh
 systemctl is-active jt-oz-bridge
 systemctl show jt-oz-bridge -p NRestarts -p ExecStart
@@ -343,13 +351,22 @@ journalctl -u jt-oz-bridge --since -5min -p warning --no-pager
 
 ### OpenCode
 
-**新しいホストではまだツール化されていません。** ブリッジはランタイムマニフェストを通してのみ OpenCode に接続します。これは GET だけで集めた証拠で、OpenCode の正確なビルド、そのプロセスとデータセット、最初の会話のルール、モデル設定、完了したターンを含みます。`onboard_root.py` は、このマニフェストをすでに持つブリッジにプロジェクトを追加するものです。最初のマニフェストを書き出すツールはまだリリースされていないため、新しいホストでは以下の手順だけでは OpenCode への接続が完了しません。ブリッジ本体、アップグレード、Zulip の接続はこれに依存しません。
+**新しいホストではまだツール化されていません。** ブリッジはランタイムマニフェストを通してのみ OpenCode に接続します。これは GET だけで集めた証拠で、OpenCode の正確なビルド、そのプロセスとデータセット、最初の会話のルール、モデル設定、完了したターンを含みます。`install.py project`（内部で `onboard_root.py` を実行します）は、このマニフェストをすでに持つブリッジにプロジェクトを追加するものです。最初のマニフェストを書き出すツールはまだリリースされていないため、新しいホストでは以下の手順だけでは OpenCode への接続が完了しません。ブリッジ本体、アップグレード、Zulip の接続はこれに依存しません。
 
 1. OpenCode は専用のアカウントですでに動作し、ループバックで待ち受けている必要があります（例：`opencode serve --hostname 127.0.0.1 --port 4096`。`ops/server/opencode.service` はユニットの例です）。ブリッジの設定作業の一環として OpenCode を再起動させないでください。
 2. `[[opencode_backends]]` で `enabled = true`、`base_url` を設定し、サーバーが認証を求める場合は `credential_ref` を `file:` 参照で設定します。`[[projects]]` にはプロジェクトとそのワークスペースディレクトリを記述します。
 3. どの OpenCode プロセス、データセット、ディレクトリが本物かを証明する、読み取り専用の補助サービスをインストールします。`ops/server/owner-probe.py` と `directory-probe.py` を `/opt/jt-oz-bridge/` にコピーし、`jt-opencode-owner.socket`／`.service` と `jt-opencode-directory.socket`／`.service` をインストールして、両方のサービスの `User=`／`Group=` を OpenCode を動かしているアカウントに変更します。ソケットは、JSON 設定（登録手順で作成されます）ができてから有効にします。
-4. 2 つ目以降のプロジェクトは `ops/server/onboard_root.py`（`prepare`、`directory`、`probe`、`cleanup`、`seal`）で登録します。手順は [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project)（英語）にあります。読み取り専用のリクエストと管理されたテストファイルで既存のセッションを 1 つ証明し、封印された設定、ランタイムの登録情報、ローカルオブザーバーのポリシーを書き出します。OpenCode のデータベースを開くことも、OpenCode を再起動することもありません。
-5. ブリッジを停止した状態で、封印された設定を使ってサービスユーザーとして `enroll-runtime` を実行し、封印されたファイルを配置して、再び起動します。
+4. 2 つ目以降のプロジェクトは、リリースのバンドル内で 1 つのコマンドで追加します。`--plan` を付けると先にすべての手順を表示します。
+
+   ```sh
+   sudo ./install.py project <project-id> --session <ses_...> --directory <workspace> \
+       --native-project <OpenCode project ID> --plan
+   sudo ./install.py project <project-id> --session <ses_...> --directory <workspace> \
+       --native-project <OpenCode project ID>
+   ```
+
+   `ops/server/onboard_root.py`（`prepare`、`directory`、`probe`、`cleanup`、`seal`）を実行し、読み取り専用のリクエストと管理されたテストファイルで既存のセッションを 1 つ証明します。続いて結果を検査し、短い時間で切り替えます（下の手順 5 と 6）。どこかで失敗すれば元のファイルに戻します。OpenCode のデータベースを開くことも、OpenCode を再起動することもありません。同じ実行で `--new-conversations`、`--subagents`、`--compact` も有効にできます。手順は [Operations: onboard a project](OPERATIONS_SOP.md#onboard-a-project)（英語）にあります。
+5. 手動で行う場合は、ブリッジを停止した状態で、封印された設定を使ってサービスユーザーとして `enroll-runtime` を実行し、封印されたファイルを配置して、再び起動します。
 
    ```sh
    systemctl stop jt-oz-bridge

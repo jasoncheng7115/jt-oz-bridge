@@ -7,7 +7,7 @@
 <p align="center"><strong>在聊天軟體裡和你的 AI 程式開發 Agent 對話。<br>OpenCode × Zulip，全部地端，自有建置。</strong></p>
 
 <p align="center">
-  <img src="docs/assets/status-preview.svg" alt="開發預覽：0.1.4" height="24">
+  <img src="docs/assets/status-preview.svg" alt="開發預覽：0.1.5" height="24">
   <img src="docs/assets/runtime-python.svg" alt="Python 3.13" height="24">
   <a href="LICENSE"><img src="docs/assets/license-gpl3.svg" alt="GPL-3.0" height="24"></a>
   <img src="docs/assets/deployment-self-hosted.svg" alt="自架部署" height="24">
@@ -21,7 +21,7 @@ Zulip、橋接服務、OpenCode 與模型伺服器都可以部署在自有設備
 
 [為什麼](#為什麼使用-jt-oz-bridge) · [系統架構](#系統如何配合) · [指令](#聊天指令) · [安裝](#安裝升級與移除) · [資安](#資安模型) · [開發](#開發環境快速開始) · [測試](#測試與發布閘門) · [文件](#文件索引) · [授權](#授權)
 
-> **狀態：開發預覽版 `0.1.4`。**  
+> **狀態：開發預覽版 `0.1.5`。**  
 > 這不是已完成的正式版本。核心路由、資料保存與資安邊界已有大量自動化測試，部分流程也已在真實的 OpenCode 伺服器與 Zulip 組織上實測。完整的真人端到端驗收與官方 iOS／Android 驗收**尚未**完成。功能仍會調整，請先在拋棄式專案上試用。
 
 ---
@@ -60,7 +60,7 @@ flowchart LR
 |---|---|
 | `jt-oz-bridge serve` | 橋接服務：接收 Zulip 事件、檢查授權、呼叫 OpenCode API、回傳結果。只在本機（`127.0.0.1:8765`）提供健康檢查、就緒檢查與選用的管理頁面。 |
 | 橋接資料庫 | 自己的 SQLite 資料庫（PostgreSQL 支援開發中），訊息 payload 以應用層加密保存；永遠不開啟 OpenCode 自己的資料庫。 |
-| `jt-oz-bridge observe-serve` | 選用的唯讀本機 observer，供 OpenCode 主機上的 `jt-oz-bridge sessions` 與 `doctor` 使用。 |
+| `jt-oz-bridge observe-serve` | 選用的唯讀本機 observer，供 OpenCode 主機上的 `jt-oz-bridge sessions`、`topics`、`access` 與 `doctor` 使用。 |
 | Owner 與目錄輔助服務 | 以 OpenCode 帳號執行的小型標準函式庫服務，證明哪個 OpenCode 行程、資料集與專案目錄才是真的，且不讀取 OpenCode 的資料。 |
 | 停止通知單元 | 選用的 systemd 單元：橋接停止時在 Zulip 發一則通知，恢復時再發一則。 |
 
@@ -118,7 +118,7 @@ OpenCode 維持私有。啟動、停止或升級橋接，都不會啟動、重�
 
 橋接在 Linux（systemd）上、與既有的 OpenCode 伺服器並行，以專用的非 root 帳號執行。每個版本都並列安裝在以 wheel SHA-256 命名的獨立目錄中，相依套件以雜湊鎖定並附 CycloneDX SBOM；要退回時，只要把服務指回前一個目錄即可。
 
-一個指令就能安裝，或升級並在失敗時自動退回：在版本的安裝包裡執行 `sudo ./install.py`，線上或離線都可以。接著用 `install.py zulip` 連接 Zulip，頻道與使用者 ID 由它自己查。詳見[安裝：快速安裝](docs/INSTALL_zh-tw.md#快速安裝)。在新主機上連接 OpenCode 還沒有工具：目前沒有已發布的工具能寫出第一個對話的 runtime manifest（[安裝：OpenCode](docs/INSTALL_zh-tw.md#opencode)）。
+一個指令就能安裝，或升級並在失敗時自動退回：在版本的安裝包裡執行 `sudo ./install.py`，線上或離線都可以。接著用 `install.py zulip` 連接 Zulip，頻道與使用者 ID 由它自己查。詳見[安裝：快速安裝](docs/INSTALL_zh-tw.md#快速安裝)，或看網頁版的同樣步驟：[專案網站上的安裝指南](https://jasoncheng7115.github.io/jt-oz-bridge/zh-tw/install.html)。已連上 OpenCode 的橋接，可用 `install.py project <id>` 一次加入專案，或替專案開啟開新對話、子代理或 `!compact`。在新主機上連接 OpenCode 還沒有工具：目前沒有已發布的工具能寫出第一個對話的 runtime manifest（[安裝：OpenCode](docs/INSTALL_zh-tw.md#opencode)）。
 
 | 文件 | 內容 |
 |---|---|

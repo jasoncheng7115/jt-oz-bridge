@@ -12,7 +12,9 @@ from typing import Any, Literal
 
 from jt_oz_bridge.config import Locale
 from jt_oz_bridge.domain.inspection import (
+    LISTING_COMMANDS,
     InspectionClock,
+    InspectionListingResponse,
     InspectionProtocolResponse,
     InspectionQuery,
     InspectionQueryV2,
@@ -61,6 +63,38 @@ def labels(locale: Locale) -> dict[str, str]:
             "error": "本機 observer 無法使用；請檢查服務、socket 與本機帳號權限。",
             "scope_error": "指定的後端或專案不在 observer 已納管範圍內；名稱或標題不是識別碼。",
             "invalid": "查詢參數無效；請依說明使用範圍內的數值與精確識別碼。",
+            "topics_title": "Zulip 頻道與話題",
+            "topics_empty": "沒有符合的話題。",
+            "channel": "頻道",
+            "session": "會話",
+            "project": "專案",
+            "last_activity": "最近活動",
+            "created": "建立於",
+            "never": "尚無",
+            "names_note": "Bridge 只保存 Zulip 的 ID，不保存頻道或人員名稱；名稱請在 Zulip 查看。",
+            "old_observer": "observer 不支援此查詢；請確認 observer 已升級並重新啟動。",
+            "access_title": "誰可以使用 jt-oz-bridge",
+            "access_missing": "observer 讀不到權限摘要（設定或封存證據不可讀）；會話清單不受影響。",
+            "bot": "Bot 帳號",
+            "owner": "擁有者",
+            "allowed_users": "可以使用的人（Zulip user ID）",
+            "none": "（無）",
+            "channels": "頻道",
+            "all_projects": "全部專案",
+            "grants": "專案授權",
+            "roles": "角色",
+            "projects": "專案",
+            "disabled": "（未啟用）",
+            "features": "功能",
+            "new_conversations": "開新對話",
+            "fork_topics": "分叉話題",
+            "subagents": "子 agent",
+            "compact": "!compact 壓縮",
+            "file_returns": "檔案回傳",
+            "auto_returns": "自動回傳產出檔",
+            "schedules": "排程",
+            "operations": "Bridge 可對 OpenCode 做的操作",
+            "rules": "OpenCode 工具權限規則：已鎖定指紋，Bridge 不保存規則內容；規則一變，Bridge 就停用此對話",
         }
     return {
         "runtime_modes": "Root controller observation",
@@ -87,6 +121,38 @@ def labels(locale: Locale) -> dict[str, str]:
         "error": "Local observer unavailable; check service, socket and local account permissions.",
         "scope_error": "Requested backend or project is outside the observer's enrolled scope; names and titles are not identifiers.",
         "invalid": "Invalid inspection request; use the documented bounds and exact identifiers.",
+        "topics_title": "Zulip channels and topics",
+        "topics_empty": "No matching topics.",
+        "channel": "Channel",
+        "session": "Session",
+        "project": "Project",
+        "last_activity": "Last activity",
+        "created": "Created",
+        "never": "none yet",
+        "names_note": "The bridge keeps Zulip IDs only, not channel or people names; look the names up in Zulip.",
+        "old_observer": "The observer does not support this query; check that it was upgraded and restarted.",
+        "access_title": "Who can use jt-oz-bridge",
+        "access_missing": "The observer could not read the access summary (configuration or sealed evidence unreadable); session listings are unaffected.",
+        "bot": "Bot account",
+        "owner": "owner",
+        "allowed_users": "People who may use it (Zulip user IDs)",
+        "none": "(none)",
+        "channels": "Channels",
+        "all_projects": "all projects",
+        "grants": "Project grants",
+        "roles": "roles",
+        "projects": "Projects",
+        "disabled": "(not enabled)",
+        "features": "Features",
+        "new_conversations": "new conversations",
+        "fork_topics": "fork topics",
+        "subagents": "subagents",
+        "compact": "!compact",
+        "file_returns": "file returns",
+        "auto_returns": "automatic output returns",
+        "schedules": "schedules",
+        "operations": "What the bridge may ask OpenCode to do",
+        "rules": "OpenCode tool permission rules: pinned by fingerprint; the bridge does not store them and stops this conversation when they change",
     }
 
 
@@ -208,6 +274,169 @@ def render(response: InspectionProtocolResponse, locale: Locale, *, details: boo
     return "\n".join(lines)
 
 
+def when(value: float | None, locale: Locale) -> str:
+    if value is None:
+        return labels(locale)["never"]
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(value))
+
+
+def listing_header(response: InspectionProtocolResponse, title: str, locale: Locale) -> list[str]:
+    tr = labels(locale)
+    return [
+        title,
+        f"{tr['bridge']}: {response.bridge_ready} / {response.bridge_lease_current}",
+        f"observed_at={response.observed_at:.3f}",
+    ]
+
+
+def listing_failure(
+    response: InspectionProtocolResponse, locale: Locale, *, scoped: bool = False
+) -> str:
+    tr = labels(locale)
+    codes = {issue.code for issue in response.issues}
+    return (
+        tr["scope_error"]
+        if "scope_unavailable" in codes and scoped
+        else tr["access_missing"]
+        if "scope_unavailable" in codes
+        else tr["old_observer"]
+        if "invalid_request" in codes
+        else tr["error"]
+    )
+
+
+def listing_issues(response: InspectionProtocolResponse, locale: Locale) -> list[str]:
+    tr = labels(locale)
+    return [
+        f"{tr['warning']}: {issue.code}"
+        + (" / " + safe_terminal(issue.backend_id) if issue.backend_id else "")
+        for issue in response.issues
+    ]
+
+
+def render_topics(
+    response: InspectionListingResponse,
+    locale: Locale,
+    *,
+    channel: int | None = None,
+    include_inactive: bool = False,
+) -> str:
+    tr = labels(locale)
+    lines = listing_header(response, tr["topics_title"], locale)
+    if response.status == "error":
+        lines.append(listing_failure(response, locale, scoped=True))
+        return "\n".join(lines + listing_issues(response, locale))
+    topics = [
+        t
+        for t in response.topics
+        if (channel is None or t.channel_id == channel)
+        and (include_inactive or t.state != "inactive")
+    ]
+    if not topics:
+        lines.append(tr["topics_empty"])
+    current: tuple[str, int] | None = None
+    for topic in topics:
+        if (topic.realm_id, topic.channel_id) != current:
+            current = (topic.realm_id, topic.channel_id)
+            lines.append(
+                f"\n{tr['channel']} #{topic.channel_id}  (realm {safe_terminal(topic.realm_id)})"
+            )
+        lines.append(f"  {safe_terminal(topic.topic, 160)}  [{topic.state}]  paused={topic.paused}")
+        lines.append(
+            f"    {tr['session']}: {safe_terminal(topic.session_id)}  {safe_terminal(topic.title, 120)}"
+        )
+        lines.append(
+            f"    {tr['project']}: {safe_terminal(topic.project_id)}  backend={safe_terminal(topic.backend_id)}"
+        )
+        lines.append(
+            f"    {tr['last_activity']}: {when(topic.last_activity_at, locale)}  {tr['created']}: {when(topic.created_at, locale)}"
+        )
+        pending = {key: value for key, value in topic.counts.model_dump().items() if value}
+        if pending:
+            lines.append(f"    {tr['counts']}: " + json.dumps(pending, sort_keys=True))
+        if topic.conversation_url:
+            lines.append("    " + safe_terminal(topic.conversation_url, 4096))
+    lines.append(tr["names_note"])
+    return "\n".join(lines + listing_issues(response, locale))
+
+
+def render_access(
+    response: InspectionListingResponse, locale: Locale, *, scoped: bool = False
+) -> str:
+    tr = labels(locale)
+    lines = listing_header(response, tr["access_title"], locale)
+    access = response.access
+    if response.status == "error" or access is None:
+        lines.append(listing_failure(response, locale, scoped=scoped))
+        return "\n".join(lines + listing_issues(response, locale))
+
+    def mark(value: bool) -> str:
+        return "✓" if value else "✗"
+
+    def ids(values: tuple[int, ...]) -> str:
+        return ", ".join(str(value) for value in values) or tr["none"]
+
+    lines.append(
+        f"\nZulip realm {safe_terminal(access.realm_id)}"
+        + (f"  {safe_terminal(access.realm_url, 4096)}" if access.realm_url else "")
+    )
+    if access.bot:
+        bot = access.bot
+        lines.append(
+            f"  {tr['bot']}: user {bot.user_id}  {tr['owner']} {bot.owner_id}  Zulip {safe_terminal(bot.zulip_version)} (feature {bot.feature_level})"
+        )
+    lines.append(f"  {tr['allowed_users']}: {ids(access.allowed_user_ids)}")
+    lines.append(f"  {tr['channels']}:")
+    for channel in access.channels:
+        offered = ", ".join(safe_terminal(p) for p in channel.projects) or tr["all_projects"]
+        lines.append(f"    #{channel.channel_id}  {tr['projects']}: {offered}")
+    if not access.channels:
+        lines.append("    " + tr["none"])
+    lines.append(f"\n{tr['grants']}:")
+    for grant in access.grants:
+        lines.append(
+            f"  {safe_terminal(grant.project_id)}: user {grant.user_id}  {tr['roles']}: "
+            + ", ".join(safe_terminal(role) for role in grant.roles)
+        )
+    if not access.grants:
+        lines.append("  " + tr["none"])
+    lines.append(f"\n{tr['projects']}:")
+    for project in access.projects:
+        lines.append(
+            f"  {safe_terminal(project.project_id)}  backend={safe_terminal(project.backend_id)}"
+            + ("" if project.enabled else "  " + tr["disabled"])
+        )
+        auto = any(root.generated_returns for root in project.roots)
+        lines.append(
+            f"    {tr['features']}: "
+            + "  ".join(
+                f"{tr[key]} {mark(value)}"
+                for key, value in (
+                    ("new_conversations", project.new_conversations),
+                    ("fork_topics", project.fork_topics),
+                    ("subagents", project.subagents),
+                    ("compact", project.compact),
+                    ("file_returns", access.file_returns),
+                    ("auto_returns", auto),
+                    ("schedules", access.schedules),
+                )
+            )
+        )
+        for root in project.roots:
+            lines.append(
+                f"    {tr['session']}: {safe_terminal(root.session_id)}  {tr['directory']}: {safe_terminal(root.directory)}"
+            )
+            lines.append(
+                f"      {tr['operations']}: "
+                + (", ".join(safe_terminal(op) for op in root.operations) or tr["none"])
+            )
+            lines.append(f"      {tr['rules']} (sha256 {root.policy_fingerprint[:12]}…)")
+    if not access.projects:
+        lines.append("  " + tr["none"])
+    lines.append(tr["names_note"])
+    return "\n".join(lines + listing_issues(response, locale))
+
+
 def common(parser: argparse.ArgumentParser, *, suppress: bool = False) -> None:
     def default(value: Any) -> Any:
         return argparse.SUPPRESS if suppress else value
@@ -302,6 +531,32 @@ def add_inspection_commands(parser: argparse.ArgumentParser, sub: Any) -> None:
     )
     common(doctor, suppress=True)
     doctor.add_argument("--backend", dest="backend_id", help="Exact backend ID / 精確後端 ID")
+    topics = sub.add_parser(
+        "topics", help="List Zulip channels, topics and their sessions / 列出頻道、話題與會話"
+    )
+    common(topics, suppress=True)
+    topics.add_argument("--backend", dest="backend_id", help="Exact backend ID / 精確後端 ID")
+    topics.add_argument(
+        "--project", dest="project_id", help="Exact enrolled project ID / 精確已納管專案 ID"
+    )
+    topics.add_argument(
+        "--channel", dest="channel_id", type=int, help="Zulip channel ID / Zulip 頻道 ID"
+    )
+    topics.add_argument(
+        "--all",
+        dest="include_inactive",
+        action="store_true",
+        help="Include unbound (inactive) records / 包含已解除的紀錄",
+    )
+    access = sub.add_parser(
+        "access",
+        help="List who may use the bridge and what each project allows / 列出帳號、授權與專案功能",
+    )
+    common(access, suppress=True)
+    access.add_argument("--backend", dest="backend_id", help="Exact backend ID / 精確後端 ID")
+    access.add_argument(
+        "--project", dest="project_id", help="Exact enrolled project ID / 精確已納管專案 ID"
+    )
 
 
 def expected_observer_uid() -> int:
@@ -309,15 +564,24 @@ def expected_observer_uid() -> int:
 
 
 async def run_inspection(args: argparse.Namespace) -> int:
-    command: Literal["sessions", "session", "doctor"]
+    command: Literal["sessions", "session", "doctor", "topics", "access"]
     if args.command in {None, "sessions"}:
         command = "sessions"
     elif args.command == "session":
         command = "session"
     elif args.command == "doctor":
         command = "doctor"
+    elif args.command == "topics":
+        command = "topics"
+    elif args.command == "access":
+        command = "access"
     else:
         raise ValueError("unknown_inspection_command")
+    channel = getattr(args, "channel_id", None)
+    if channel is not None and not 0 < channel < 2**63:
+        raise ValueError("positive_channel_id_required")
+    if command in {"topics", "access"} and getattr(args, "inspection_runtime_modes", False):
+        raise ValueError("runtime_modes_require_session_commands")
     watch = getattr(args, "watch", None)
     count = getattr(args, "count", None)
     if (
@@ -355,11 +619,37 @@ async def run_inspection(args: argparse.Namespace) -> int:
         )
 
         def formatted(value: InspectionProtocolResponse) -> str:
-            return (
-                json.dumps(value.model_dump(mode="json"), ensure_ascii=True, allow_nan=False)
-                if args.inspection_json
-                else render(value, args.inspection_locale, details=command == "session")
-            )
+            if command in LISTING_COMMANDS and not isinstance(value, InspectionListingResponse):
+                # A local failure answer (observer unreachable) has the plain v1 shape.
+                value = InspectionListingResponse.model_validate(value.model_dump(mode="json"))
+            if args.inspection_json:
+                if command == "topics" and isinstance(value, InspectionListingResponse):
+                    value = value.model_copy(
+                        update={
+                            "topics": tuple(
+                                t
+                                for t in value.topics
+                                if (channel is None or t.channel_id == channel)
+                                and (
+                                    getattr(args, "include_inactive", False)
+                                    or t.state != "inactive"
+                                )
+                            )
+                        }
+                    )
+                return json.dumps(value.model_dump(mode="json"), ensure_ascii=True, allow_nan=False)
+            if command == "topics" and isinstance(value, InspectionListingResponse):
+                return render_topics(
+                    value,
+                    args.inspection_locale,
+                    channel=channel,
+                    include_inactive=getattr(args, "include_inactive", False),
+                )
+            if command == "access" and isinstance(value, InspectionListingResponse):
+                return render_access(
+                    value, args.inspection_locale, scoped=bool(getattr(args, "project_id", None))
+                )
+            return render(value, args.inspection_locale, details=command == "session")
 
         text = formatted(response)
         closing = fresh_inspection_response(

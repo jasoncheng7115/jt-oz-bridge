@@ -23,6 +23,7 @@ from jt_oz_bridge.domain.inspection import (
     InspectionResponse,
     InspectionResponseV2,
     fresh_inspection_response,
+    inspection_response_type,
 )
 from jt_oz_bridge.security.json_data import strict_loads
 
@@ -157,7 +158,7 @@ class InspectionSocketServer:
                     response = await asyncio.wait_for(self.handler(query), 30)
                 except TimeoutError:
                     response = error("deadline", runtime_modes=runtime_modes)
-                response_type = InspectionResponseV2 if runtime_modes else InspectionResponse
+                response_type = inspection_response_type(query)
                 response = response_type.model_validate(response.model_dump(mode="json"))
             response = fresh_inspection_response(
                 response, started, InspectionClock.capture(time.time, time.monotonic)
@@ -256,7 +257,7 @@ async def inspect_query(
                 "invalid_response", runtime_modes=runtime_modes
             )
         else:
-            response_type = InspectionResponseV2 if runtime_modes else InspectionResponse
+            response_type = inspection_response_type(query)
             try:
                 result = response_type.model_validate(strict_loads(raw))
             except (ValueError, TypeError):
