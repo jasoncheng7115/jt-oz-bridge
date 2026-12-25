@@ -20,6 +20,7 @@
       <a class="brand" href="./"><img src="../assets/favicon.svg" alt="" width="24" height="24">jt-oz-bridge</a>
       <nav class="nav" aria-label="章節">
         <a href="#onprem">全地端</a>
+        <a href="#screens">實際畫面</a>
         <a href="#use">怎麼用</a>
         <a href="#fit">適合誰</a>
         <a href="#how">運作方式</a>
@@ -121,8 +122,33 @@
   <main>
     <div class="wrap">
       <div class="status" role="note">
-        <p><strong>開發預覽版。</strong>路由、資料保存與資安檢查有大量自動化測試，Bridge 也每天實際接著一台 OpenCode 伺服器和一個 Zulip 組織在用。其他人從頭到尾的實際使用、官方 iOS 與 Android app 都還沒驗證。請先拿可以丟掉的專案試。</p>
+        <p><strong>開發預覽版。</strong>路由、資料保存與資安檢查有大量自動化測試，Bridge 也每天實際接著一台 OpenCode 伺服器和一個 Zulip 組織在用。其他人從頭到尾的實際使用、官方 iOS 與 Android app 也還沒完整驗證。請先拿可以丟掉的專案試。</p>
       </div>
+
+      <section id="screens" aria-labelledby="screens-title">
+        <h2 id="screens-title">實際畫面</h2>
+        <p class="intro">這是作者日常使用時的 Zulip 畫面，不是示意圖。內部主機名稱和伺服器數據已遮蔽。</p>
+        <div class="screens">
+          <figure class="phone">
+              <img src="../assets/screens/phone.png" alt="手機 Zulip 畫面：使用者問「看一下我的 pve 今天狀況」，jt-oz-bridge 回覆 CPU、備份容量與叢集狀態的整理" width="640" height="1268" loading="lazy">
+              <figcaption><b>在手機上問一句</b>人在外面，問「看一下我的 pve 今天狀況」。Agent 自己查完，把重點整理回同一個話題。</figcaption>
+            </figure>
+          <div>
+            <figure>
+              <img src="../assets/screens/progress.png" alt="電腦版 Zulip：同一則訊息列出 Agent 依序呼叫的 search 與 pve 工具" width="1100" height="516" loading="lazy">
+              <figcaption><b>看它正在做什麼</b>同一個問題在電腦上看：呼叫了哪些工具，會在同一則訊息裡陸續列出。</figcaption>
+            </figure>
+            <figure>
+              <img src="../assets/screens/permission.png" alt="電腦版 Zulip：OpenCode 要求執行 ls -la 的權限，下方有「允許這一次」和「拒絕」兩個按鈕" width="1100" height="351" loading="lazy">
+              <figcaption><b>先問過你才執行</b>OpenCode 的規則設成要先問時，指令會列在話題裡，你允許之後才執行。</figcaption>
+            </figure>
+            <figure>
+              <img src="../assets/screens/stop.png" alt="電腦版 Zulip：search 連續呼叫 206 次後，使用者送出 !stop，Bridge 回覆已暫停並中止執行" width="1100" height="769" loading="lazy">
+              <figcaption><b>繞不出來就叫停</b>模型卡在重複搜尋，次數一看就知道。送出 <code>!stop</code> 就中止，後面排隊的工作也一起暫停。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
 
       <section id="use" aria-labelledby="use-title">
         <h2 id="use-title">在話題裡可以做什麼</h2>

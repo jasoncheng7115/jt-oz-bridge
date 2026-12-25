@@ -20,6 +20,7 @@
       <a class="brand" href="./"><img src="../assets/favicon.svg" alt="" width="24" height="24">jt-oz-bridge</a>
       <nav class="nav" aria-label="セクション">
         <a href="#onprem">オンプレミス</a>
+        <a href="#screens">実際の画面</a>
         <a href="#use">使い方</a>
         <a href="#fit">向き・不向き</a>
         <a href="#how">仕組み</a>
@@ -121,8 +122,33 @@
   <main>
     <div class="wrap">
       <div class="status" role="note">
-        <p><strong>開発プレビューです。</strong>ルーティング、保存、セキュリティチェックには大量の自動テストがあり、ブリッジは実際の OpenCode サーバーと Zulip 組織 1 つで毎日使われています。ほかの人による一連の利用や、公式の iOS／Android アプリでの動作はまだ検証していません。まずは捨ててもよいプロジェクトで試してください。</p>
+        <p><strong>開発プレビューです。</strong>ルーティング、保存、セキュリティチェックには大量の自動テストがあり、ブリッジは実際の OpenCode サーバーと Zulip 組織 1 つで毎日使われています。ほかの人による一連の利用や、公式の iOS／Android アプリでの動作はまだ十分に検証していません。まずは捨ててもよいプロジェクトで試してください。</p>
       </div>
+
+      <section id="screens" aria-labelledby="screens-title">
+        <h2 id="screens-title">実際の画面</h2>
+        <p class="intro">作者が日常的に使っている Zulip の画面で、イメージ図ではありません。表示とメッセージは繁体字中国語で、内部のホスト名とサーバーの数値は隠してあります。</p>
+        <div class="screens">
+          <figure class="phone">
+              <img src="../assets/screens/phone.png" alt="スマートフォンの Zulip：Proxmox VE の今日の状態を尋ねると、jt-oz-bridge が CPU、バックアップ容量、クラスターの状態をまとめて返信している" width="640" height="1268" loading="lazy">
+              <figcaption><b>スマートフォンからひとこと</b>外出先から「今日の PVE の状態を見て」と尋ねると、エージェントが調べて、同じトピックに要点をまとめます。</figcaption>
+            </figure>
+          <div>
+            <figure>
+              <img src="../assets/screens/progress.png" alt="パソコンの Zulip：エージェントが順に呼び出した search と pve のツールが 1 件のメッセージに並んでいる" width="1100" height="516" loading="lazy">
+              <figcaption><b>いま何をしているか見える</b>同じ質問をパソコンで見たところです。呼び出したツールは 1 件のメッセージに順に追加されます。</figcaption>
+            </figure>
+            <figure>
+              <img src="../assets/screens/permission.png" alt="パソコンの Zulip：OpenCode が ls -la の実行許可を求め、「今回だけ許可」と「拒否」の 2 つのボタンがある" width="1100" height="351" loading="lazy">
+              <figcaption><b>実行する前に確認</b>OpenCode のルールが確認ありの場合、コマンドがトピックに表示され、許可するまで実行されません。ボタンは「今回だけ許可」と「拒否」です。</figcaption>
+            </figure>
+            <figure>
+              <img src="../assets/screens/stop.png" alt="パソコンの Zulip：search が 206 回呼び出された後に !stop を送り、ブリッジが一時停止と実行の中止を返信している" width="1100" height="769" loading="lazy">
+              <figcaption><b>堂々巡りになったら止める</b>モデルが同じ検索を繰り返していることは、回数を見れば分かります。<code>!stop</code> で実行を中止し、後ろに並んだ作業も一時停止します。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
 
       <section id="use" aria-labelledby="use-title">
         <h2 id="use-title">トピックでできること</h2>

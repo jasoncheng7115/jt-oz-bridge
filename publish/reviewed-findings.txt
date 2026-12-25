@@ -38,3 +38,7 @@ tests/integration/test_git_patch_commands.py	password	154706bd2ad30fd0	made-up p
 tests/integration/test_runtime_configuration.py	password	046bb919d1afc41c	made-up password a redaction or refusal test must catch
 tests/unit/test_install_tool.py	home-directory	ae838867bca03765	made-up home path the installer must refuse as a Python
 tests/unit/test_install_tool.py	home-directory	c2fc45b1e955e91f	made-up root-home path the installer must refuse as a Python
+site/assets/screens/phone.png	image-review	4d1e0b4f5a78161e	looked at: Zulip on the author's phone; internal host names and server figures covered with opaque blocks; shows the author's name, photo and own prompt, published with their consent
+site/assets/screens/progress.png	image-review	31fd9170f0d3777a	looked at: Zulip on a computer: a question and the names of the tools called, no host names; shows the author's name, photo and own prompt, published with their consent
+site/assets/screens/permission.png	image-review	730f532f20474dcd	looked at: Zulip on a computer: a request to run ls -la, no host names; shows the author's name, photo and own prompt, published with their consent
+site/assets/screens/stop.png	image-review	4c414b5f65357c2d	looked at: Zulip on a computer: a stopped search loop, no host names; shows the author's name, photo and own prompt, published with their consent

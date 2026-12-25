@@ -20,6 +20,7 @@
       <a class="brand" href="./"><img src="assets/favicon.svg" alt="" width="24" height="24">jt-oz-bridge</a>
       <nav class="nav" aria-label="Sections">
         <a href="#onprem">On premises</a>
+        <a href="#screens">Screenshots</a>
         <a href="#use">Use</a>
         <a href="#fit">Fit</a>
         <a href="#how">How it works</a>
@@ -121,8 +122,33 @@
   <main>
     <div class="wrap">
       <div class="status" role="note">
-        <p><strong>Development preview.</strong> Routing, storage and the security checks have a large automated test suite, and the bridge runs daily against one real OpenCode server and Zulip organization. Use by other people end to end and the official iOS and Android apps are not verified yet. Try it on a project you can throw away first.</p>
+        <p><strong>Development preview.</strong> Routing, storage and the security checks have a large automated test suite, and the bridge runs daily against one real OpenCode server and Zulip organization. Use by other people end to end and the official iOS and Android apps are not fully verified yet. Try it on a project you can throw away first.</p>
       </div>
+
+      <section id="screens" aria-labelledby="screens-title">
+        <h2 id="screens-title">Screenshots</h2>
+        <p class="intro">Zulip as the author uses it day to day, not a mock-up. The interface and messages are in Traditional Chinese, and internal host names and server figures are covered.</p>
+        <div class="screens">
+          <figure class="phone">
+              <img src="assets/screens/phone.png" alt="Zulip on a phone: the user asks how their Proxmox VE cluster is doing today, and jt-oz-bridge replies with a summary of CPU, backup space and cluster state" width="640" height="1268" loading="lazy">
+              <figcaption><b>Ask from your phone</b>Away from the desk: “How is my PVE doing today?” The agent looks it up and puts a summary in the same topic.</figcaption>
+            </figure>
+          <div>
+            <figure>
+              <img src="assets/screens/progress.png" alt="Zulip on a computer: one message lists the search and pve tools the agent called, in order" width="1100" height="516" loading="lazy">
+              <figcaption><b>See what it is doing</b>The same question on a computer. The tools it calls are added to one message as it goes.</figcaption>
+            </figure>
+            <figure>
+              <img src="assets/screens/permission.png" alt="Zulip on a computer: OpenCode asks for permission to run ls -la, with two buttons, allow once and reject" width="1100" height="351" loading="lazy">
+              <figcaption><b>It asks before it runs</b>When OpenCode's rules say to ask, the command appears in the topic and runs only after you allow it. The buttons read “Allow once” and “Reject”.</figcaption>
+            </figure>
+            <figure>
+              <img src="assets/screens/stop.png" alt="Zulip on a computer: after search was called 206 times the user sends !stop, and the bridge replies that the queue is paused and the run was stopped" width="1100" height="769" loading="lazy">
+              <figcaption><b>Stop it when it goes in circles</b>The model was stuck repeating a search, and the count shows it. <code>!stop</code> ends the run and pauses whatever is queued behind it.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
 
       <section id="use" aria-labelledby="use-title">
         <h2 id="use-title">What you do from a topic</h2>

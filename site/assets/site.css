@@ -545,6 +545,55 @@ pre code {
   margin: 12px 2px 0;
 }
 
+/* Screenshots: the phone beside the desktop views. */
+
+.screens {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+
+.screens > div {
+  display: grid;
+  gap: 32px;
+}
+
+.screens figure {
+  margin: 0;
+}
+
+.screens .phone {
+  position: sticky;
+  top: 82px;
+}
+
+.screens img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.screens .phone img {
+  border: 8px solid #111;
+  border-radius: 36px;
+  background: #111;
+}
+
+.screens figcaption {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.screens figcaption b {
+  display: block;
+  color: var(--text);
+}
+
 /* On premises: the self-hosted chain from the phone to the model. */
 
 .onprem {
@@ -659,10 +708,6 @@ main #security {
   background: var(--band);
   box-shadow: 0 0 0 100vmax var(--band);
   clip-path: inset(0 -100vmax);
-}
-
-main #use {
-  margin-top: 48px;
 }
 
 h2 {
@@ -1346,6 +1391,16 @@ footer .wrap {
 
   .uses {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .screens {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .screens .phone {
+    position: static;
+    max-width: 340px;
+    margin: 0 auto;
   }
 
   .steps {
